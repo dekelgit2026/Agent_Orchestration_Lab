@@ -278,9 +278,12 @@ def orchestrate(run):
     _write(run, "deals.json", deals)
     _write(run, "reviews.json", reviews)
     results = {"product-scout": scout, "deal-hunter": deals, "review-analyst": reviews}
-    if not deals.get("options"):
-        run.emit("orchestrator", "decide.stop", reason="no offers for any candidate (price sources failed) - a recommendation would be invented")
-        return _assemble(run, results, 0, stop_note="no offers")
+    usable = [d for d in deals.get("options") or []
+              if isinstance((d.get("best_offer") or {}).get("landed_total"), (int, float)) and (d.get("best_offer") or {}).get("in_stock")]
+    if not usable:
+        run.emit("orchestrator", "decide.stop", reason="no in-stock offer with a known price for any candidate - "
+                 "a recommendation would be invented, so the recommender is not called")
+        return _assemble(run, results, 0, stop_note="no usable offers")
 
     # 3. recommender (needs all three). Optional context fault: round-1 Mission carries a wrong (x1.5) budget.
     rec_budget = req["budget"]
@@ -401,6 +404,10 @@ def _assemble(run, results, rounds, stop_note=None):
     for p in picks:
         d = dmap.get(p.get("model_id")) or {}
         p["all_offers"] = ([d["best_offer"]] if d.get("best_offer") else []) + (d.get("other_offers") or [])
+        srcs = [smap.get(p.get("model_id")) or {}] + p["all_offers"]
+        img = next((x for x in srcs if str(x.get("image_url") or "").startswith("https://")), None)
+        p["image_url"] = img.get("image_url") if img else None          # only URLs an agent actually saw on a page
+        p["image_source"] = (img.get("image_source") or img.get("site")) if img else None
         p["specs"] = (smap.get(p.get("model_id")) or {}).get("specs")
         p["review"] = rmap.get(p.get("model_id"))
     status = "success" if ok else ("partial" if picks or deals or scout else "failed")
@@ -414,7 +421,10 @@ def _assemble(run, results, rounds, stop_note=None):
              "red_flags": red_flags(picks[:3], reviews, deals), "manual_links": manual_links(picks[0] if picks else None),
              "unknowns": [u for r in results.values() for u in (r.get("unknowns") or [])],
              "agent_outcomes": [f"{a}: {r.get('status')} - {str(r.get('stop_reason') or '')[:140]}" for a, r in results.items()],
-             "rounds_used": rounds, "cache": cache, "candidates": len(scout), "models_priced": len(deals)}
+             "rounds_used": rounds, "cache": cache, "candidates": len(scout), "models_priced": len(deals),
+             "funnel": {"scanned": len(scout) + len((results.get("product-scout") or {}).get("rejected") or []),
+                        "must_haves": len(scout), "priced": len(deals),
+                        "eligible": max(len(picks), len(deals) - len(rec.get("rejected") or [])), "picks": len(picks[:3])}}
     cur = run.need["currency"]
     lines = [f"Status: {status.upper()} - {len(scout)} candidate(s), {len(deals)} priced, {rounds} re-delegation round(s), "
              f"{run.subagent_calls} agent calls, {run.metrics['tool_calls']} tool calls."]

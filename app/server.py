@@ -74,6 +74,8 @@ class H(BaseHTTPRequestHandler):
         body = json.dumps(obj, default=str).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        if self.headers.get("Origin") == "http://localhost:8760":      # Lab Hub status checks only
+            self.send_header("Access-Control-Allow-Origin", "http://localhost:8760")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

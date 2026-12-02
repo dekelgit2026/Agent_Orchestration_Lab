@@ -236,41 +236,71 @@ function renderCards(s) {
 
 /* ---------------- final plan */
 App.renderPlan = renderPlan;
+
+/* Illustrations for products without a real photo (lab fixtures are fictional models). Clearly labelled. */
+function brandColor(name) { let h = 0; for (const ch of String(name || "x")) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 70% 62%)`; }
+function illus(category, brand) {
+  const c = brandColor(brand), cat = String(category || "").toLowerCase();
+  if (cat.includes("laptop")) return `<svg viewBox="0 0 200 130"><rect x="38" y="10" width="124" height="80" rx="7" fill="#2c2340" stroke="${c}" stroke-width="3"/><rect x="47" y="19" width="106" height="62" rx="3" fill="url(#g1)"/><path d="M18 96h164l-12 16H30z" fill="#3a2e52" stroke="${c}" stroke-width="3"/><rect x="88" y="99" width="24" height="4" rx="2" fill="${c}"/><defs><linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="#ff7a59" stop-opacity=".25"/></linearGradient></defs></svg>`;
+  if (cat.includes("dish")) return `<svg viewBox="0 0 160 170"><rect x="22" y="8" width="116" height="154" rx="9" fill="#2c2340" stroke="${c}" stroke-width="3"/><rect x="22" y="8" width="116" height="30" rx="9" fill="#3a2e52" stroke="${c}" stroke-width="3"/><circle cx="44" cy="23" r="6" fill="${c}"/><rect x="60" y="19" width="48" height="8" rx="4" fill="#4a3d5c"/><rect x="40" y="52" width="80" height="6" rx="3" fill="${c}" opacity=".8"/><rect x="34" y="66" width="92" height="84" rx="5" fill="none" stroke="#4a3d5c" stroke-width="2"/></svg>`;
+  if (cat.includes("fryer")) return `<svg viewBox="0 0 160 160"><rect x="30" y="14" width="100" height="132" rx="40" fill="#2c2340" stroke="${c}" stroke-width="3"/><rect x="44" y="80" width="72" height="50" rx="14" fill="#3a2e52" stroke="${c}" stroke-width="2"/><circle cx="80" cy="46" r="14" fill="none" stroke="${c}" stroke-width="4"/><rect x="66" y="100" width="28" height="6" rx="3" fill="${c}"/></svg>`;
+  return `<svg viewBox="0 0 160 160"><rect x="26" y="34" width="108" height="100" rx="12" fill="#2c2340" stroke="${c}" stroke-width="3"/><path d="M26 58h108" stroke="${c}" stroke-width="3"/><circle cx="80" cy="96" r="18" fill="none" stroke="${c}" stroke-width="3"/></svg>`;
+}
+function stars(r) {
+  if (typeof r !== "number") return '<span class="chip bad">⚠ no rating</span>';
+  const full = Math.round(r);
+  return `<span class="stars">${"★".repeat(full)}<span class="off">${"★".repeat(Math.max(0, 5 - full))}</span></span> <span class="muted" style="font-size:12px">${r}</span>`;
+}
+function ring(v) {
+  const pct = Math.max(0, Math.min(10, v || 0)) / 10, C = 2 * Math.PI * 21;
+  return `<svg class="ring" viewBox="0 0 54 54"><circle cx="27" cy="27" r="21" fill="rgba(15,11,20,.75)" stroke="#30243f" stroke-width="5"/><circle cx="27" cy="27" r="21" fill="none" stroke="url(#rg)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C * pct} ${C}" transform="rotate(-90 27 27)"/><text x="27" y="31" text-anchor="middle" font-size="12" font-weight="800" fill="#f6eff8">${v ?? "-"}</text><defs><linearGradient id="rg"><stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#7ee081"/></linearGradient></defs></svg>`;
+}
+
 function renderPlan(f, box) {
   const cur = (f.need || {}).currency || "ILS";
   if (f.status === "needs_input") {
     box.innerHTML = `<div class="opt" style="border-color:var(--warn)"><h3>❓ The orchestrator needs more information</h3><p>${esc(f.question)}</p><p class="muted">No agent was called and no tool was used.</p></div>`;
     return;
   }
-  const picks = f.picks || [], B = f.budget || 1;
-  const bar = (k, v) => `<div class="sbar"><span>${k}</span><i><b style="width:${Math.max(0, Math.min(10, v || 0)) * 10}%"></b></i><em>${v ?? "-"}</em></div>`;
-  const pickCard = (p, top) => {
-    const o = p.offer || {}, r = p.review || {};
-    const rated = typeof p.rating === "number";
-    const specs = Object.entries(p.specs || {}).map(([k, v]) => `<span class="tag">${esc(k)} ${esc(v)}</span>`).join("");
-    const offers = (p.all_offers || []).map(x => `<tr${x.site === o.site && x.landed_total === o.landed_total ? ' class="hl"' : ""}><td>${esc(x.site)}</td><td>${esc(x.seller || "")}</td><td>${fmt(x.price)}</td><td>${fmt(x.shipping)}</td><td><b>${fmt(x.landed_total)}</b></td><td>${x.in_stock ? "✓" : '<span style="color:var(--bad)">out</span>'}</td><td>${esc(x.importer || "")}</td><td class="muted">${esc(x.evidence || "")}</td></tr>`).join("");
-    return `<div class="opt pick ${top ? "top" : ""}">${top ? '<span class="reco">RECOMMENDED</span>' : `<span class="rank">#${p.rank}</span>`}
-      <h3>${esc(p.brand)} ${esc(p.model)} · ${fmt(o.landed_total)} ${cur}</h3>
-      <div class="muted" style="font-size:12.5px">at <b style="color:var(--ink)">${esc(o.site)}</b> ${esc(o.seller || "")} · ${o.in_stock ? "in stock" : "NOT in stock"} · delivery ${esc(o.delivery_days ?? "?")} days · ${esc(o.warranty || "")}</div>
-      <div style="margin-top:6px"><span class="tag ${rated ? "" : "flag"}">${rated ? "★ " + p.rating + (r.reviews_count ? " (" + r.reviews_count + ")" : "") : "⚠ NO RATING"}</span><span class="tag ${p.reliability === "poor" ? "flag" : p.reliability === "good" ? "" : "unk"}">reliability ${esc(p.reliability)}</span>${o.importer === "parallel" ? '<span class="tag unk">parallel import</span>' : ""}${o.evidence === "web" ? '<span class="tag unk">Tier 2: web</span>' : ""}${o.evidence === "cache" ? '<span class="tag unk">from cache</span>' : ""}</div>
-      <div class="scores">${bar("price", p.scores?.price)}${bar("value", p.scores?.value)}${bar("rating", p.scores?.rating)}${bar("brand", p.scores?.brand)}<div class="tot">score <b>${p.total_score ?? "-"}</b></div></div>
-      ${p.why ? `<div class="why">${top ? "Why: " : ""}${esc(p.why)}</div>` : ""}
-      <details style="margin-top:8px"><summary class="muted" style="cursor:pointer;font-size:12px">Specs and all ${(p.all_offers || []).length} offer(s)</summary>
-        <div style="margin:6px 0">${specs}</div>
-        <table class="mini"><tr><th>Site</th><th>Seller</th><th>Price</th><th>Ship</th><th>Landed</th><th>Stock</th><th>Importer</th><th>Evidence</th></tr>${offers}</table></details></div>`;
+  const picks = f.picks || [], need = f.need || {}, fn = f.funnel || {};
+  const step = (n, l, note) => `<div class="st"><small>${l}</small><b>${n ?? "-"}</b>${note ? `<em>${note}</em>` : ""}</div>`;
+  let h = `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:17px;text-transform:capitalize">${esc(need.category || "")}</b>
+      <span class="muted">${esc(need.query || "")}</span><span class="chip">budget ${fmt(f.budget)} ${cur}</span>
+      ${(need.must_haves || []).map(m => `<span class="chip">${esc(m.key)} ${esc(m.op)} ${esc(Array.isArray(m.value) ? m.value.join("-") : m.value)}</span>`).join("")}
+      <span class="pill ${f.check_report === "pass" ? "pass" : "fail"}" style="margin-left:auto">validator ${f.check_report === "pass" ? "PASS" : "FAIL"}</span></div>
+    <div class="funnel">${step(fn.scanned, "models scanned", "scout")}<span class="ar">›</span>${step(fn.must_haves, "meet must-haves", "scout")}<span class="ar">›</span>${step(fn.priced, "priced in Israel", "deal hunter")}<span class="ar">›</span>${step(fn.eligible, "in budget + stock", "recommender")}<span class="ar">›</span>${step(fn.picks, "top picks", f.cache ? `cache ${f.cache.cache_hits}/${f.cache.cache_hits + f.cache.cache_misses}` : "")}</div>`;
+
+  const card = (p, i) => {
+    const o = p.offer || {}, r = p.review || {}, top = i === 0;
+    const offers = (p.all_offers || []).filter(x => typeof x.landed_total === "number");
+    const max = Math.max(...offers.map(x => x.landed_total), 1);
+    const media = p.image_url
+      ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')"><span class="imgsrc">photo: ${esc(p.image_source || "retailer")}</span>`
+      : `${illus(need.category, p.brand)}<span class="imgsrc">illustration (no photo in source)</span>`;
+    const rel = p.reliability === "poor" ? "bad" : p.reliability === "good" ? "good" : "warn";
+    return `<div class="pcard ${top ? "top" : ""}"><div class="media">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}</div>
+      <div class="body"><div class="brand">${esc(p.brand)}</div><h3>${esc(p.model)}</h3>
+        <div class="price"><b>${fmt(o.landed_total)}</b><span>${cur} landed${o.shipping ? ` (incl. ${fmt(o.shipping)} shipping)` : ""}</span></div>
+        <div>${stars(p.rating)}${r.reviews_count ? ` <span class="muted" style="font-size:12px">(${r.reviews_count} reviews)</span>` : ""}</div>
+        <div class="chips"><span class="chip store">${esc(o.site)}</span><span class="chip ${rel}">reliability ${esc(p.reliability)}</span>
+          <span class="chip ${o.in_stock ? "good" : "bad"}">${o.in_stock ? "in stock" : "out of stock"}</span><span class="chip">${esc(o.delivery_days ?? "?")} days</span>
+          ${o.importer === "parallel" ? '<span class="chip warn">parallel import</span>' : '<span class="chip">official importer</span>'}
+          ${o.evidence === "web" ? '<span class="chip warn">web price</span>' : ""}${o.evidence === "cache" ? '<span class="chip warn">cached price</span>' : ""}</div>
+        <div class="scores">${["price", "value", "rating", "brand"].map(k => `<div class="sbar"><span>${k}</span><i><b style="width:${Math.max(0, Math.min(10, (p.scores || {})[k] || 0)) * 10}%"></b></i><em>${(p.scores || {})[k] ?? "-"}</em></div>`).join("")}</div>
+        ${offers.length ? `<div class="cmp"><div class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px">Price by store</div>${offers.map(x => `<div class="row ${x.site === o.site && x.landed_total === o.landed_total ? "best" : ""} ${x.in_stock ? "" : "out"}"><span>${esc(x.site)}</span><i><b style="width:${(x.landed_total / max * 100).toFixed(0)}%"></b></i><em>${fmt(x.landed_total)}</em></div>`).join("")}</div>` : ""}
+        ${p.why ? `<div class="why">${top ? "<b>Why:</b> " : ""}${esc(p.why)}</div>` : ""}
+        <div class="cta">${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">View at ${esc(o.site)}</a>` : ""}<a class="ghost" href="#" onclick="this.closest('.pcard').querySelector('details').open^=1;return false">Specs</a></div>
+        <details><summary class="muted" style="font-size:11.5px;cursor:pointer">Specs</summary><div class="chips" style="margin-top:6px">${Object.entries(p.specs || {}).map(([k, v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`).join("")}</div></details>
+      </div></div>`;
   };
-  let h = `<div class="bud"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:16px">${esc((f.need || {}).category || "")}</b>
-      <span class="muted">${esc((f.need || {}).query || "")}</span><span class="pill ${f.check_report === "pass" ? "pass" : "fail"}" style="margin-left:auto">validator: ${f.check_report === "pass" ? "PASS" : "FAIL"}</span></div>
-      <div class="legend" style="margin-top:6px"><span>budget ${fmt(B)} ${cur}</span><span>${f.candidates ?? 0} candidate(s), ${f.models_priced ?? 0} priced</span>
-      <span>must-haves: ${esc(((f.need || {}).must_haves || []).map(m => m.key + " " + m.op + " " + (Array.isArray(m.value) ? m.value.join("-") : m.value)).join(", ") || "none")}</span>
-      ${f.cache ? `<span>⛁ price cache: ${f.cache.cache_hits} hit / ${f.cache.cache_misses} miss</span>` : ""}</div></div>`;
-  h += `<div class="plan"><div>`;
-  h += picks.length ? picks.map((p, i) => pickCard(p, i === 0)).join("") : `<div class="opt bad"><h3>No recommendation</h3><p class="muted">${esc((f.summary || [])[1] || "")}</p></div>`;
-  if (f.recommendation && (f.recommendation.trade_offs || []).length) h += `<div class="opt"><h3>Trade-offs vs the recommendation</h3><ul class="unk">${f.recommendation.trade_offs.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
-  h += `</div><div>`;
+  h += picks.length ? `<div class="shelf">${picks.map(card).join("")}</div>`
+                    : `<div class="opt bad"><h3>No recommendation</h3><p class="muted">${esc((f.summary || [])[1] || "")}</p></div>`;
+  if (f.recommendation && (f.recommendation.trade_offs || []).length)
+    h += `<div class="opt" style="margin-top:14px"><h3>Trade-offs vs the recommendation</h3><ul class="unk">${f.recommendation.trade_offs.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
+  if ((f.manual_links || []).length) h += `<div class="opt" style="margin-top:14px"><h3>↗ Check yourself - sites the agents do not search</h3><div class="manual">${f.manual_links.map(l => { const [name, ...rest] = l.label.split(" - "); return `<a href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(name)}</b><span>${esc(rest.join(" - "))}</span></a>`; }).join("")}</div></div>`;
+  h += `<div class="below"><div>`;
   if ((f.red_flags || []).length) h += `<div class="opt redflags"><h3>⚠ Red flags · ${f.red_flags.length}</h3><ul class="unk">${f.red_flags.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
-  h += `<div class="opt"><h3>Summary</h3><ol class="sum">${(f.summary || []).map(l => `<li>${esc(l)}</li>`).join("")}</ol></div>`;
-  if ((f.manual_links || []).length) h += `<div class="opt"><h3>↗ Check yourself (not searched by agents)</h3>${f.manual_links.map(l => `<div style="font-size:12.6px;margin:5px 0"><a href="${esc(l.url)}" target="_blank" rel="noopener" style="color:#93c5fd">${esc(l.label.split(" - ")[0])}</a> <span class="muted">- ${esc(l.label.split(" - ").slice(1).join(" - "))}</span></div>`).join("")}</div>`;
+  h += `<div class="opt"><h3>Summary</h3><ol class="sum">${(f.summary || []).map(l => `<li>${esc(l)}</li>`).join("")}</ol></div></div><div>`;
   if ((f.warnings || []).length) h += `<div class="opt"><h3>Validator warnings</h3><ul class="unk">${f.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>`;
   h += `<div class="opt"><h3>Unknowns & flags · ${(f.unknowns || []).length}</h3><ul class="unk">${(f.unknowns || []).map(u => `<li>${esc(u)}</li>`).join("") || "<li>none</li>"}</ul></div>`;
   h += `</div></div>`;

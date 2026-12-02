@@ -1,0 +1,70 @@
+/* ShopIQ storefront theme - loaded after styles.css. Distinct from the Trip console: warm plum/coral retail palette. */
+:root{
+  --bg:#0f0b14; --bg2:#171120; --panel:#1b1426; --panel2:#241a33; --line:#30243f; --line2:#423254;
+  --ink:#f6eff8; --muted:#a998b5; --dim:#76658a;
+  --orch:#ff7a59; --flight:#ffb547; --hotel:#4fd1c5; --act:#f6c945; --guide:#ff5fa2; --val:#7ee081; --store:#b794f6;
+  --ok:#7ee081; --bad:#ff6b6b; --warn:#ffb547; --run:#ff9f7a; --coral:#ff7a59; --deal:#ffb547;
+}
+body{background:radial-gradient(1100px 600px at 90% -10%,rgba(255,122,89,.16),transparent 60%),
+                radial-gradient(900px 500px at -10% 110%,rgba(255,95,162,.10),transparent 60%),var(--bg)}
+.logo{background:conic-gradient(from 210deg,#ff7a59,#ffb547,#ff5fa2,#b794f6,#ff7a59);box-shadow:0 0 26px rgba(255,122,89,.45)}
+.navbtn.on{background:linear-gradient(90deg,rgba(255,122,89,.24),rgba(255,122,89,.04));border-color:rgba(255,122,89,.4)}
+.btn.primary{background:linear-gradient(135deg,#ff7a59,#ffb547);color:#1a0f0a;box-shadow:0 6px 24px rgba(255,122,89,.35)}
+input.f:focus,textarea.f:focus{border-color:var(--coral);box-shadow:0 0 0 3px rgba(255,122,89,.18)}
+.case.on{border-color:var(--coral);background:rgba(255,122,89,.1)} .case.on .n{background:var(--coral)}
+.expect{background:rgba(255,181,71,.08);border-color:rgba(255,181,71,.3);color:#ffe2b0}
+
+/* system switcher (sidebar) */
+.sysswitch{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.sysswitch a{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:12.5px;border:1px solid transparent}
+.sysswitch a:hover{border-color:var(--line2);color:var(--ink)} .sysswitch a.cur{color:var(--ink);background:var(--panel)}
+.sysswitch i{width:8px;height:8px;border-radius:50%;display:inline-block}
+
+/* ---------- storefront result */
+.funnel{display:flex;gap:6px;align-items:stretch;margin:4px 0 16px}
+.funnel .st{flex:1;position:relative;padding:10px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
+.funnel .st b{display:block;font-size:22px;line-height:1.1} .funnel .st small{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.funnel .st em{display:block;font-style:normal;font-size:10.5px;color:var(--dim);margin-top:2px}
+.funnel .st:last-child{background:linear-gradient(135deg,rgba(255,122,89,.18),rgba(255,181,71,.08));border-color:rgba(255,122,89,.45)}
+.funnel .ar{align-self:center;color:var(--dim);font-size:18px}
+.shelf{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px;align-items:start}
+.pcard{position:relative;border-radius:16px;background:var(--panel);border:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column}
+.pcard.top{border-color:rgba(126,224,129,.55);box-shadow:0 0 0 1px rgba(126,224,129,.25),0 12px 40px rgba(0,0,0,.35)}
+.pcard .media{position:relative;height:170px;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2b2140,#160f20)}
+.pcard.top .media{height:200px}
+.pcard .media img{max-width:88%;max-height:88%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))}
+.pcard .media svg:not(.ring){width:62%;height:auto;filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))}
+.pcard .media svg.ring{position:absolute;top:8px;right:10px;width:54px;height:54px;filter:none}
+.pcard .imgsrc{position:absolute;bottom:6px;left:8px;font-size:10px;color:var(--dim);background:rgba(15,11,20,.7);padding:2px 6px;border-radius:6px}
+.pcard .badge{position:absolute;top:10px;left:10px;font-size:10px;font-weight:800;letter-spacing:.12em;padding:4px 9px;border-radius:99px}
+.pcard.top .badge{background:linear-gradient(135deg,#7ee081,#4fd1c5);color:#0b1a10}
+.pcard:not(.top) .badge{background:var(--panel2);color:var(--muted)}
+.pcard .ring{position:absolute;top:8px;right:10px;width:54px;height:54px}
+.pcard .body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:7px}
+.pcard .brand{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted)}
+.pcard h3{margin:0;font-size:15.5px;line-height:1.25}
+.pcard .price{display:flex;align-items:baseline;gap:8px}
+.pcard .price b{font-size:26px;color:var(--deal);letter-spacing:-.01em} .pcard .price span{color:var(--muted);font-size:12px}
+.stars{color:#ffd166;letter-spacing:1px;font-size:13px} .stars .off{color:#4a3d5c}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--panel2);color:#e9dff0;border:1px solid var(--line2)}
+.chip.store{background:rgba(255,181,71,.12);border-color:rgba(255,181,71,.35);color:#ffd9a0}
+.chip.bad{background:rgba(255,107,107,.15);border-color:rgba(255,107,107,.4);color:#ffb3b3;font-weight:700}
+.chip.warn{background:rgba(255,181,71,.15);border-color:rgba(255,181,71,.4);color:#ffd28a}
+.chip.good{background:rgba(126,224,129,.13);border-color:rgba(126,224,129,.35);color:#b9f3bb}
+.cmp{margin-top:4px}
+.cmp .row{display:grid;grid-template-columns:96px 1fr 62px;gap:8px;align-items:center;font-size:11.5px;color:var(--muted);margin:3px 0}
+.cmp .row i{height:7px;border-radius:9px;background:var(--bg2);overflow:hidden;display:block}
+.cmp .row i b{display:block;height:100%;background:linear-gradient(90deg,#ff7a59,#ffb547)}
+.cmp .row.best i b{background:linear-gradient(90deg,#7ee081,#4fd1c5)} .cmp .row.out{opacity:.5}
+.cmp .row em{font-style:normal;color:var(--ink);text-align:right}
+.pcard .why{font-size:12.3px;color:#e5d9ec}
+.pcard .cta{display:flex;gap:8px;margin-top:4px}
+.pcard .cta a{flex:1;text-align:center;font-size:12.5px;font-weight:700;padding:8px;border-radius:10px;text-decoration:none;color:#1a0f0a;background:linear-gradient(135deg,#ff7a59,#ffb547)}
+.pcard .cta a.ghost{background:none;color:var(--ink);border:1px solid var(--line2);font-weight:600}
+.manual{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.manual a{display:block;padding:10px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:12.5px}
+.manual a b{display:block;font-size:13.5px} .manual a span{color:var(--muted);font-size:11px}
+.manual a:hover{border-color:var(--coral)}
+.below{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+@media (max-width:1300px){.shelf{grid-template-columns:1fr}.manual{grid-template-columns:1fr 1fr}.below{grid-template-columns:1fr}}
