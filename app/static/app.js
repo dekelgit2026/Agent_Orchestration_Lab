@@ -191,6 +191,8 @@ $("runBtn").onclick = async () => {
   idleCards(); $("feed").innerHTML = "";
   $("planBox").innerHTML = '<div class="empty pulse">Agents are working… open <b>Architecture</b> to watch the flow live.</div>';
   $("runIdLbl").textContent = j.id;
+  App.storeRun = j.id;
+  $("storeBox").innerHTML = `<div class="empty pulse">Run ${esc(j.id)} is in progress - its result appears here when the agents finish.</div>`;
   poll(0);
 };
 
@@ -203,7 +205,7 @@ async function poll(since) {
   renderKpis(App.current); renderCards(App.current);
   if (s.final) {
     renderCompact(s.final, $("planBox"));
-    renderPlan(s.final, $("storeBox"));
+    renderPlan(s.final, $("storeBox"), {...(s.request || {}), id: s.id});
     App.storeRun = s.id;
     if (s.final.status !== "needs_input") setTimeout(() => App.show("store"), 600);
     $("runBtn").disabled = false; $("runBtn").textContent = "Run mission";
@@ -272,15 +274,20 @@ function ring(v) {
   return `<svg class="ring" viewBox="0 0 54 54"><circle cx="27" cy="27" r="21" fill="rgba(15,11,20,.75)" stroke="#30243f" stroke-width="5"/><circle cx="27" cy="27" r="21" fill="none" stroke="url(#rg)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C * pct} ${C}" transform="rotate(-90 27 27)"/><text x="27" y="31" text-anchor="middle" font-size="12" font-weight="800" fill="#f6eff8">${v ?? "-"}</text><defs><linearGradient id="rg"><stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#7ee081"/></linearGradient></defs></svg>`;
 }
 
-function renderPlan(f, box) {
+function renderPlan(f, box, req) {
   const cur = (f.need || {}).currency || "ILS";
+  const eng = (req && req.engine) || f.engine || "?";
+  const engName = {demo: "Demo engine (scripted, no API key)", api: "Claude API (live model)", "claude-code": "Claude Code (live model)"}[eng] || eng;
+  const strip = req ? `<div class="runstrip"><span class="chip">run ${esc(req.id || "")}</span><span class="chip eng-${esc(eng)}">${esc(engName)}</span>
+      <span class="chip">catalog: ${req.catalog === "real" ? "real snapshot" : "sample (synthetic)"}</span><span class="chip">case ${esc(req.preset || "custom")}</span>
+      ${f.cost_usd != null ? `<span class="chip">cost $${f.cost_usd}</span>` : ""}</div>` : "";
   if (f.status === "needs_input") {
     box.innerHTML = `<div class="opt" style="border-color:var(--warn)"><h3>❓ The orchestrator needs more information</h3><p>${esc(f.question)}</p><p class="muted">No agent was called and no tool was used.</p></div>`;
     return;
   }
   const picks = f.picks || [], need = f.need || {}, fn = f.funnel || {};
   const step = (n, l, note) => `<div class="st"><small>${l}</small><b>${n ?? "-"}</b>${note ? `<em>${note}</em>` : ""}</div>`;
-  let h = `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:17px;text-transform:capitalize">${esc(need.category || "")}</b>
+  let h = strip + `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:17px;text-transform:capitalize">${esc(need.category || "")}</b>
       <span class="muted">${esc(need.query || "")}</span><span class="chip">budget ${fmt(f.budget)} ${cur}</span>
       ${(need.must_haves || []).map(m => `<span class="chip">${esc(m.key)} ${esc(m.op)} ${esc(Array.isArray(m.value) ? m.value.join("-") : m.value)}</span>`).join("")}
       <span class="pill ${f.check_report === "pass" ? "pass" : "fail"}" style="margin-left:auto">validator ${f.check_report === "pass" ? "PASS" : "FAIL"}</span></div>
@@ -392,7 +399,11 @@ async function openStore(id) {
   $("storeSel").value = run;
   App.storeRun = run;
   const s = (App.current && App.current.id === run && App.current.final) ? App.current : await App.fetchRun(run);
-  if (s.final) renderPlan(s.final, $("storeBox"));
+  if (s.final) renderPlan(s.final, $("storeBox"), {...(s.request || {}), id: s.id});
+  else {   // never leave an older result on screen for a run that is still going
+    $("storeBox").innerHTML = `<div class="empty pulse">Run ${esc(run)} is still running - this page updates when it finishes.</div>`;
+    setTimeout(() => { if (App.storeRun === run) openStore(run); }, 1500);
+  }
 }
 $("storeSel").onchange = () => openStore($("storeSel").value);
 $("storeWin").onclick = () => App.openStoreWindow();

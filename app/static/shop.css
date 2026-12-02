@@ -77,6 +77,10 @@ input.f:focus,textarea.f:focus{border-color:var(--coral);box-shadow:0 0 0 3px rg
 /* separate-window mode: no sidebar, full width */
 body.solo .shell{grid-template-columns:1fr}
 body.solo nav.side{display:none}
+.solo-only{display:none} body.solo .solo-only{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink);font-weight:600}
+.runstrip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;font-size:12px}
+.runstrip .chip.eng-api,.runstrip .chip.eng-claude-code{background:rgba(126,224,129,.13);border-color:rgba(126,224,129,.35);color:#b9f3bb}
+.runstrip .chip.eng-demo{background:rgba(255,181,71,.15);border-color:rgba(255,181,71,.4);color:#ffd28a}
 body.solo #v-store .vhead p{display:none}
 
 /* v0.4 compact shelf + comparison */
