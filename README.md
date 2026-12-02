@@ -1,5 +1,23 @@
 # travel-agents
 
+## V2 (V1 = git tag `v1-baseline`)
+**Code fetches and computes; the model searches and copies.** The contract is in [CLAUDE.md](CLAUDE.md).
+- **City names work:** "Rome", "rome, italy", "FCO" or "רומא" all resolve in code to ROM (FCO, CIA). An unknown name
+  gets one question with suggestions ("did you mean Barcelona?").
+- **Coverage known up front:** an uncovered route or city (anything but TLV–ATH in this lab) gets web-only research from
+  the first call. Prices seen for other dates are shown as nearby-date reference prices, never as the plan.
+- **Evidence and arithmetic in code:** each price is `synthetic`, `live` or `estimate`. Code computes the totals and
+  converts currencies with the official rates.
+- **Flight × hotel combinations in code:** for every pair, code checks max stops, budget shares, check-in against the
+  arrival (overnight arrivals included), and usable hours at the destination. The best viable pair becomes the plan;
+  if none is viable, the result says "no viable plan" and what would fix it. Activities outside the usable time are removed.
+- **Run budget:** 10 agent calls, 50 tool calls, 240 s, $0.25. Specialists run on Haiku. Live runs measured on
+  3 Dec 2026: Athens $0.01, Rome (web research) $0.05.
+```
+python -m unittest discover -s tests     # 16 regression tests, Demo engine, free
+python tests/run_presets.py              # every preset, one line each
+```
+
 ## v3 - local runnable console (start here)
 ```
 cd travel-agents-v2

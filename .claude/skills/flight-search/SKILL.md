@@ -22,8 +22,8 @@ A trip needs flights for specific dates, travelers and a total flight budget.
 
 ## Allowed sources (edit after the probe)
 Tier 1: Expedia connector, eDreams connector (search tools only).
-Tier 2 (web search + page reading, read-only, ONLY after every connector failed): google.com (Flights), kayak.com, skyscanner.net/.com, momondo.com, kiwi.com, expedia.com, elal.com, aegeanair.com, wizzair.com, ryanair.com, israir.co.il, arkia.com. Never booking.com.
-Web prices: evidence "web", cite source URL and price basis (date-specific fare vs monthly "from" price); status at most "partial".
+Tier 2 (web search + page reading, read-only, after every connector failed, or when the orchestrator opens research for an uncovered route/city): google.com (Flights), kayak.com, skyscanner.net/.com, momondo.com, kiwi.com, expedia.com, elal.com, aegeanair.com, wizzair.com, ryanair.com, israir.co.il, arkia.com. Never booking.com.
+Web prices: evidence "live" (date-specific) or "estimate" ('from'/indicative), cite source URL and price basis (date-specific fare vs monthly "from" price); status at most "partial".
 The app keeps this list in app/tools.py (WEB_SOURCES); change both together.
 
 ## Never

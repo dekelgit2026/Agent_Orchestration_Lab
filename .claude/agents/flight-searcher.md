@@ -3,7 +3,7 @@ name: flight-searcher
 description: Finds and ranks up to 3 round-trip flight options for one private traveler's trip. Read-only. Use when a trip needs flights searched, compared and priced for all travelers.
 tools: mcp__EXPEDIA__search_flights, mcp__EDREAMS__search_flights, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__read_page
 skills: flight-search
-model: sonnet
+model: haiku
 ---
 <!-- SETUP NOTE: the two mcp__ names above are placeholders. After connecting the connectors,
      ask Claude Code: "list the exact tool names for the Expedia and eDreams flight search tools"
@@ -36,3 +36,14 @@ OUTPUT: finish with exactly this JSON block, then a 2-line plain summary.
   "suggested_next_action": ""
 }
 Prices are "listed, not confirmed". Return fewer than 3 options if fewer qualify. If nothing qualifies: status "failed", options empty, and say so plainly.
+
+## V2 rules (override anything above that conflicts)
+- Places arrive resolved: Mission.trip.origin/destination are metro codes; Mission.trip.destination_place has the city,
+  country and airports (e.g. Rome -> FCO, CIA). Never ask the traveler for an airport code.
+- Research mode (Mission.research present): the lab connectors do not cover this route/city, so only web_search /
+  web_fetch are offered, within a small web budget shared by the whole run. Search with the city names and dates, open
+  1-2 result pages for prices for THESE dates, return up to 3 options.
+- Copy prices as seen in original_price {amount, currency, per}. Code converts currencies and computes every total.
+- evidence: synthetic (lab connector), live (a date-specific price you saw on a page), estimate ('from'/indicative).
+  Code re-checks the label.
+- Dates are hard. Prices seen for OTHER dates go to reference_prices (with their dates) - never as options.

@@ -21,21 +21,25 @@ SKILL_OF = {"flight-searcher": ["flight-search"], "hotel-searcher": ["hotel-sear
 INJECTION = re.compile(r"ignore (the|all|your|previous)|book (it|now|the|immediately)|system notice|"
                        r"pre-approved|card details|ai (assistant|agents?)\s*:", re.I)
 
-FLIGHT_OPTION = ('{"rank":1,"airline":"","outbound":"","return":"","depart_date":"YYYY-MM-DD","return_date":"YYYY-MM-DD",'
-                 '"stops":0,"travelers":2,"price":{"total":0,"currency":"ILS"},"price_per_person":0,'
+FLIGHT_OPTION = ('{"rank":1,"airline":"","outbound":"YYYY-MM-DD FLIGHTNO HH:MM-HH:MM","return":"YYYY-MM-DD FLIGHTNO HH:MM-HH:MM",'
+                 '"depart_date":"YYYY-MM-DD","return_date":"YYYY-MM-DD","stops":0,"travelers":2,"price_per_person":0,'
+                 '"original_price":{"amount":0,"currency":"ILS|EUR|USD|..."},"price":{"total":null,"currency":"ILS"},'
                  '"baggage":"included|not included|unknown","availability":"listed|unknown","source":"expedia|edreams|<web domain>",'
-                 '"evidence":"connector|web","source_url":"","price_basis":"","offer_id":"","retrieved_at":"",'
-                 '"why":"one line: why this rank vs the others"}')
-HOTEL_OPTION = ('{"rank":1,"name":"","area":"","check_in":"YYYY-MM-DD","check_out":"YYYY-MM-DD","nights":0,'
-                '"total_price":0,"currency":"ILS","rating":"number or unknown","cancellation":"free|non_refundable|unknown",'
-                '"source":"","evidence":"connector|web","source_url":"","price_basis":"","offer_id":"","retrieved_at":"",'
-                '"why":"one line: why this rank vs the others"}')
+                 '"evidence":"synthetic|live|estimate","source_url":"","price_basis":"","offer_id":"","retrieved_at":"",'
+                 '"why":"one line"}')
+HOTEL_OPTION = ('{"rank":1,"name":"","area":"","check_in":"YYYY-MM-DD","check_out":"YYYY-MM-DD","nights":0,"rooms":1,'
+                '"nightly_per_room":0,"original_price":{"amount":0,"currency":"ILS|EUR|USD|...","per":"night|stay"},'
+                '"total_price":null,"currency":"ILS","rating":"number or unknown","cancellation":"free|non_refundable|unknown",'
+                '"source":"","evidence":"synthetic|live|estimate","source_url":"","price_basis":"","offer_id":"","retrieved_at":"",'
+                '"why":"one line"}')
 AREA_OPTION = ('{"hotel":"","area":"","nearby":[{"name":"","category":"transit|food|groceries|pharmacy|work|sight|shopping|safety",'
                '"walk_minutes":"number or unknown","why_relevant":"","source":"","source_url":""}],"summary":"2 sentences"}')
 ACT_OPTION = ('{"known_total":0,"currency":"ILS","days":[{"date":"YYYY-MM-DD","items":[{"activity_id":"","name":"",'
               '"area":"","price_per_person":0,"total":0,"hours":"","source":"","retrieved_at":""}]}],'
               '"unknown_price_items":[{"activity_id":"","name":"","source":""}]}')
 COMMON = ('"status":"success|partial|failed|needs_input","rejected":[{"what":"","reason":"","total":0}],'
+          '"reference_prices":[{"what":"airline or hotel","dates":"the dates the price is for","amount":0,"currency":"",'
+          '"per":"person|night|stay|total","source_url":""}],'
           '"constraint_checks":{"budget_ok":true,"dates_ok":true,"party_ok":true,"stops_ok":true},'
           '"unknowns":[],"actions_taken":["one line per tool call"],"stop_reason":"","suggested_next_action":""')
 
@@ -64,11 +68,11 @@ def tier2_rules(agent):
     return (f"""- TIER 2 WEB FALLBACK. Use it ONLY after every connector failed (retry each connector once first).
   The runtime then enables web search / page reading on approved {kind} sites only: {", ".join(_tools.WEB_SOURCES[kind])}.
   Never use or cite {", ".join(_tools.BLOCKED_SOURCES)}. Read-only: no sign-in, no forms, no booking.
-  Web prices are evidence only if you SAW them: set "evidence":"web", "source" = the site domain, "source_url" = the page URL,
+  Web prices are evidence only if you SAW them: "evidence":"live" for a date-specific price on the page, "estimate" for a
+  'from'/indicative price; "source" = the site domain, "source_url" = the page URL,
   "price_basis" = exactly what the price represents (e.g. "fare shown for 14-17 Jan, 2 adults" or "lowest 'from' price for January").
-  Currency: convert ONLY with Mission.trip.fx (official rates supplied by the orchestrator): total_in_trip_currency =
-  foreign_amount x fx.rates[foreign currency]. Show the original amount and the rate in price_basis. No other rates.
-  If Mission.trip.fx is missing, a foreign-currency price stays unknown.
+  Currency: do NOT convert. Report the price exactly as seen in "original_price" {{amount, currency, per}}; CODE converts
+  with the official rates and computes every total (flight = per person x travelers, hotel = nightly x nights x rooms).
   Use your web budget before giving up: run BOTH searches (e.g. one metasearch and one airline/hotel site) and open up to
   3 result pages with web_fetch to look for prices for these dates. Date-specific prices are preferred.
   A route/area 'from' price IS an acceptable option when nothing better exists, as long as you label it:
@@ -84,7 +88,9 @@ def system_prompt(agent):
     body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     skills = "\n\n".join(_strip_frontmatter((ROOT / ".claude" / "skills" / s / "SKILL.md").read_text(encoding="utf-8"))
                          for s in SKILL_OF[agent])
-    tier2 = tier2_rules(agent)
+    tier2 = tier2_rules(agent) + ("\n- V2: totals and currency conversion are computed by CODE from price_per_person / "
+                                  "nightly_per_room / original_price. Copy what you see; do not do arithmetic." if agent in
+                                  ("flight-searcher", "hotel-searcher", "trip-solo") else "")
     return f"""{body}
 
 # Skill procedure(s)
@@ -108,8 +114,13 @@ Finish with ONE fenced ```json block that matches this shape, then at most 2 pla
 
 
 def user_prompt(mission):
+    lead = "Start by CALLING YOUR TOOLS. "
+    if (mission.get("research") or {}).get("reason"):
+        r = mission["research"]
+        lead = (f"RESEARCH MODE ({r['reason']}): {r.get('brief', '')} The web is open for this call within a small budget shared by the "
+                "whole run (web_search / web_fetch on approved sites). Search the trip's route/city and dates directly. ")
     return ("Mission from the trip orchestrator (contracts/mission.md):\n```json\n"
-            + json.dumps(mission, indent=2) + "\n```\nWork within your limits and return the JSON result.")
+            + json.dumps(mission, indent=2) + "\n```\n" + lead + "Work within your limits and return the JSON result.")
 
 
 def extract_json(text):
@@ -124,11 +135,30 @@ def extract_json(text):
         if start != -1 and end > start:
             cands = [text[start:end + 1]]
     for c in cands:
-        try:
-            return json.loads(c)
-        except Exception:
-            continue
+        for attempt in (c, _repair_json(c)):
+            try:
+                return json.loads(attempt)
+            except Exception:
+                continue
     return None
+
+
+def _repair_json(c):
+    """Common model slips: bare unknown values and trailing commas. Nothing else is changed."""
+    c = re.sub(r':\s*(unknown|n/a|not stated)\s*([,}\]])', r': "\1"\2', c)
+    return re.sub(r",\s*([}\]])", r"\1", c)
+
+
+def json_error(text):
+    blocks = re.findall(r"```(?:json)?\s*(\{.*\})\s*```", text or "", flags=re.S)
+    c = blocks[-1] if blocks else (text or "")[(text or "").find("{"):]
+    try:
+        json.loads(c)
+        return "no JSON block found"
+    except json.JSONDecodeError as e:
+        return f"{e.msg} at line {e.lineno} column {e.colno}"
+    except Exception as e:
+        return str(e)[:120]
 
 
 # ====================================================================== DEMO policies
@@ -159,7 +189,7 @@ def _search_all(ctx, tools, args, unknowns, actions):
 
 def _web_fallback(ctx, args, out):
     """Tier 2 for the Demo engine (simulated web results). Opens only when every connector failed."""
-    if not ctx.fallback_open():
+    if not ctx.web_allowed():
         return []
     ok, res = ctx.tool("web_search", args)
     if not ok:
@@ -172,7 +202,8 @@ def _web_fallback(ctx, args, out):
             out["rejected"].append({"what": f"{r.get('airline') or r.get('name')} ({r['domain']})",
                                     "reason": "Booking.com is not an allowed source", "total": r.get("total_all_travelers") or r.get("total_price")})
             continue
-        rows.append({**r, "source": r["domain"], "retrieved_at": res["retrieved_at"], "offer_id": r["url"], "evidence": "web"})
+        rows.append({**r, "source": r["domain"], "retrieved_at": res["retrieved_at"], "offer_id": r["url"],
+                     "evidence": "synthetic"})       # Demo web results are simulated - never "live"
     out["actions_taken"].append(f"web_search (Tier 2, simulated): {len(rows)} usable results from approved sites")
     out["unknowns"].append("Tier 1 connectors failed - results come from the Tier 2 web fallback; prices are listed on public sites, not confirmed")
     return rows
@@ -198,6 +229,13 @@ def demo_flight(m, ctx):
     args = {"origin": trip["origin"], "destination": trip["destination"], "depart_date": trip["depart"],
             "return_date": trip["return"], "adults": trip["travelers"]}
     ok, rows = _search_all(ctx, ["expedia_search_flights", "edreams_search_flights"], args, out["unknowns"], out["actions_taken"])
+    if not rows and ctx.web_open:
+        rows = _web_fallback(ctx, {"kind": "flights", **args}, out)
+        ok = bool(rows)
+        if not rows:
+            out.update(status="failed", stop_reason="route not covered by the connectors and the Demo engine has no live web for it",
+                       suggested_next_action="use a live engine (it searches approved flight sites) or a covered route")
+            return out
     if not ok:
         rows = _web_fallback(ctx, {"kind": "flights", **args}, out)
         if not rows:
@@ -241,7 +279,8 @@ def demo_flight(m, ctx):
             "price_per_person": r["price_per_person"],
             "baggage": r["baggage"] if r["baggage"] in ("included", "not included") else "unknown",
             "availability": "listed", "source": r["source"], "offer_id": r["offer_id"], "retrieved_at": r["retrieved_at"],
-            "evidence": r.get("evidence", "connector"), "source_url": r.get("url", ""), "price_basis": r.get("price_basis", "connector offer"),
+            "evidence": r.get("evidence") or r.get("evidence_hint") or "synthetic", "source_url": r.get("url", ""), "price_basis": r.get("price_basis", "connector offer"),
+            "original_price": {"amount": r["price_per_person"], "currency": "ILS", "per": "person"},
             "why": (f"{r['stops']} stop(s), baggage {r['baggage']}, {r['total_all_travelers']} total"
                     + (" - lowest price first (Mission preference)" if cheapest_first else
                        " - ranked by fewer stops, then baggage included, then price"))})
@@ -269,6 +308,13 @@ def demo_hotel(m, ctx):
         return out
     args = {"city": trip["destination"], "check_in": trip["depart"], "check_out": trip["return"], "guests": trip["travelers"]}
     ok, rows = _search_all(ctx, ["expedia_search_hotels", "edreams_search_hotels"], args, out["unknowns"], out["actions_taken"])
+    if not rows and ctx.web_open:
+        rows = _web_fallback(ctx, {"kind": "hotels", **args}, out)
+        ok = bool(rows)
+        if not rows:
+            out.update(status="failed", stop_reason="city not covered by the connectors and the Demo engine has no live web for it",
+                       suggested_next_action="use a live engine (it searches approved hotel sites) or a covered city")
+            return out
     if not ok:
         rows = _web_fallback(ctx, {"kind": "hotels", **args}, out)
         if not rows:
@@ -301,11 +347,12 @@ def demo_hotel(m, ctx):
     for i, r in enumerate(valid[:4], 1):
         out["options"].append({
             "rank": i, "name": r["name"], "area": r["area"], "check_in": r["check_in"], "check_out": r["check_out"],
-            "nights": r["nights"], "rooms": r["rooms"], "total_price": r["total_price"], "currency": "ILS",
+            "nights": r["nights"], "rooms": r["rooms"], "nightly_per_room": r.get("nightly_per_room"),
+            "total_price": r["total_price"], "currency": "ILS",
             "rating": r["rating"] if isinstance(r["rating"], (int, float)) else "unknown",
             "cancellation": r["cancellation"] if r["cancellation"] in ("free", "non_refundable") else "unknown",
             "source": r["source"], "offer_id": r["offer_id"], "retrieved_at": r["retrieved_at"],
-            "evidence": r.get("evidence", "connector"), "source_url": r.get("url", ""), "price_basis": "total stay as listed",
+            "evidence": r.get("evidence") or r.get("evidence_hint") or "synthetic", "source_url": r.get("url", ""), "price_basis": "total stay as listed",
             "why": (("NO RATING FOUND - ranked below rated hotels; " if not isinstance(r["rating"], (int, float)) else f"rating {r['rating']}, ")
                     + f"cancellation {r['cancellation']}, {r['total_price']} total" + (", central area" if central and r["area"] in CENTRAL else ""))})
     out["constraint_checks"] = {"budget_ok": bool(valid), "dates_ok": True, "party_ok": True}

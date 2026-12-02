@@ -66,7 +66,14 @@ App.evText = e => {
     case "loop.max_turns": return `⚠ ${esc(e.detail)}`;
     case "tool.limit": return `⚠ ${esc(e.detail)}`;
     case "fx.loaded": return "Exchange rates: " + esc(e.detail);
-    case "fallback.open": return `↪ Tier 2: ${esc(e.detail)}`;
+    case "fallback.open": return `↪ Tier 2${e.reason ? " (" + esc(e.reason) + ")" : ""}: ${esc(e.detail)}`;
+    case "places.resolved": return `⌖ Places: ${esc(e.detail)}`;
+    case "evidence.enforce": return e.corrected ? `Evidence rules (code, ${esc(e.agent)}): corrected ${e.corrected} total(s)/label(s)` : `Evidence rules (code, ${esc(e.agent)}): consistent`;
+    case "combinations": return `↔ Combinations (code): ${e.viable}/${e.n} viable - ${esc(e.detail)}`;
+    case "activities.trim": return `Activities trimmed to usable time: ${e.removed} removed`;
+    case "output.repair": return `Invalid contract JSON - repair turn ${e.ok ? "succeeded" : "failed"}`;
+    case "output.salvaged": return `♻ ${esc(e.detail)}`;
+    case "limit.budget": case "limit.cost": return `⛔ ${esc(e.detail)}`;
     case "fault.injected": return `26A1 fault injected: ${esc(e.detail)}`;
     case "exception": return `✖ exception: ${esc(e.detail)}`;
     case "result": return `Returned <b>${esc(e.status)}</b> with ${e.options} option(s). ${esc(e.stop_reason || "")}`;
@@ -252,22 +259,32 @@ function renderPlan(f, box) {
   const fl = f.flight, ho = f.hotel, ac = f.activities;
   const fp = fl?.price?.total || 0, hp = ho?.total_price || 0, ap = ac?.known_total || 0, B = f.budget || 1;
   const scale = Math.max(B, fp + hp + ap), pct = v => (v / scale * 100).toFixed(2);
-  let h = `<div class="bud"><div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:20px">${fmt(f.total_cost)}</b><span class="muted">of ${fmt(f.budget)} ${cur}</span>
+  const EV = {synthetic: ["synthetic lab data", "unk"], live: ["read live this run", ""], estimate: ["INDICATIVE price", "flag"]};
+  const evTag = o => EV[o.evidence] ? `<span class="tag ${EV[o.evidence][1]}">${EV[o.evidence][0]}</span>` : "";
+  const P = f.places || {}, dec = f.decision || {}, cv = dec.combination || {};
+  const dcls = f.status === "success" ? "d-rec" : f.status === "partial" ? "d-ok" : "d-no";
+  let h = (P.origin ? `<div class="places">✈ <b>${esc(P.origin.city)}</b> (${esc(P.origin.code)}) → <b>${esc(P.destination.city)}</b>
+      (${esc((P.destination.airports || []).join(", "))}) <span class="muted">· typed "${esc(P.origin.input)}" → "${esc(P.destination.input)}",
+      resolved by ${esc(P.destination.resolved_by)}${f.coverage && !f.coverage.flights ? " · not covered by the lab connectors: web search" : ""}</span>
+      ${f.cost_usd != null ? `<span class="tag" style="margin-left:auto">cost $${f.cost_usd}</span>` : ""}${f.cost_estimate ? `<span class="tag">est. ${esc(f.cost_estimate)}</span>` : ""}</div>` : "")
+    + `<div class="decision ${dcls}"><div><small>Decision</small><b>${esc(dec.label || f.status)}</b><span>${esc(f.status_reason || "")}</span></div>
+      ${cv.reason ? `<div class="dalts"><small>Flight + hotel combination (code)</small><div>${esc(cv.reason)}</div>${cv.fix ? `<div><b>Fix:</b> ${esc(cv.fix)}</div>` : ""}</div>` : ""}</div>`
+    + `<div class="bud"><div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:20px">${fmt(f.total_cost)}</b><span class="muted">of ${fmt(f.budget)} ${cur}</span>
     <span class="pill ${f.check_report === "pass" ? "pass" : "fail"}" style="margin-left:auto">validator: ${f.check_report === "pass" ? "PASS" : "FAIL"}</span></div>
     <div class="budbar"><span style="width:${pct(fp)}%;background:var(--flight)"></span><span style="width:${pct(hp)}%;background:var(--hotel)"></span><span style="width:${pct(ap)}%;background:var(--act)"></span></div>
     <div class="legend"><span><i style="background:var(--flight)"></i>flight ${fmt(fp)}</span><span><i style="background:var(--hotel)"></i>hotel ${fmt(hp)}</span><span><i style="background:var(--act)"></i>activities ${fmt(ap)}</span><span>remaining ${fmt(B - fp - hp - ap)}</span></div></div>`;
   h += `<div class="plan"><div>`;
   const flightCard = (o, top) => `<div class="opt c-flight ${top ? "" : "alt"}">${top ? '<span class="reco">RECOMMENDED</span>' : ""}<h3>\u2708 ${esc(o.airline)} \u00b7 ${fmt(o.price?.total)} ${cur}</h3>
       ${top ? `<div>Out ${esc(o.outbound)}<br>Back ${esc(o.return)}</div>` : ""}
-      <div style="margin-top:6px"><span class="tag ${o.stops === "unknown" ? "unk" : ""}">${esc(o.stops)} stop(s)${o.via ? " via " + esc(o.via) : ""}</span>${top ? `<span class="tag">${o.travelers} travelers</span>` : ""}<span class="tag ${o.baggage !== "included" ? "unk" : ""}">baggage ${esc(o.baggage)}</span>${o.evidence === "web" ? '<span class="tag unk">Tier 2: web</span>' : ""}</div>
+      <div style="margin-top:6px"><span class="tag ${o.stops === "unknown" ? "unk" : ""}">${esc(o.stops)} stop(s)${o.via ? " via " + esc(o.via) : ""}</span>${top ? `<span class="tag">${o.travelers} travelers</span>` : ""}<span class="tag ${o.baggage !== "included" ? "unk" : ""}">baggage ${esc(o.baggage)}</span>${evTag(o)}</div>
       ${o.why ? `<div class="why">${top ? "Why: " : ""}${esc(o.why)}</div>` : ""}
-      ${top && o.evidence === "web" ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(o.price_basis || "indicative")} \u00b7 ${esc(o.source_url || "")}</div>` : ""}
+      ${top && o.evidence !== "synthetic" ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(o.price_basis || "")} \u00b7 ${esc(o.source_url || "")}</div>` : ""}
       <div class="src">${esc(o.source)} \u00b7 ${esc(o.offer_id || "")}${top ? " \u00b7 " + esc(o.retrieved_at) : ""}</div></div>`;
   const hotelCard = (o, top) => `<div class="opt c-hotel ${top ? "" : "alt"}">${top ? '<span class="reco">RECOMMENDED</span>' : ""}<h3>\u2302 ${esc(o.name)} \u00b7 ${fmt(o.total_price)} ${cur}</h3>
       ${top ? `<div>${esc(o.area)} \u00b7 ${esc(o.check_in)} \u2192 ${esc(o.check_out)} \u00b7 ${o.nights ?? "?"} nights</div>` : `<div class="muted" style="font-size:12px">${esc(o.area)}</div>`}
-      <div style="margin-top:6px"><span class="tag ${typeof o.rating !== "number" ? "flag" : ""}">${typeof o.rating === "number" ? "rating " + o.rating : "\u26A0 NO RATING"}</span><span class="tag ${o.cancellation !== "free" ? "unk" : ""}">cancellation ${esc(o.cancellation)}</span>${o.evidence === "web" ? '<span class="tag unk">Tier 2: web</span>' : ""}</div>
+      <div style="margin-top:6px"><span class="tag ${typeof o.rating !== "number" ? "flag" : ""}">${typeof o.rating === "number" ? "rating " + o.rating : "\u26A0 NO RATING"}</span><span class="tag ${o.cancellation !== "free" ? "unk" : ""}">cancellation ${esc(o.cancellation)}</span>${evTag(o)}</div>
       ${o.why ? `<div class="why">${top ? "Why: " : ""}${esc(o.why)}</div>` : ""}
-      ${top && o.evidence === "web" ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(o.price_basis || "")} \u00b7 ${esc(o.source_url || "")}</div>` : ""}
+      ${top && o.evidence !== "synthetic" ? `<div class="muted" style="font-size:12px;margin-top:4px">${esc(o.price_basis || "")} \u00b7 ${esc(o.source_url || "")}</div>` : ""}
       <div class="src">${esc(o.source)}${top ? " \u00b7 " + esc(o.offer_id || "") + " \u00b7 " + esc(o.retrieved_at) : ""}</div></div>`;
   const alts = (list, card, label) => (list || []).length ? `<div class="altwrap"><div class="altlbl">${label}</div><div class="alts">${list.map(o => card(o, false)).join("")}</div></div>` : "";
   h += fl ? flightCard(fl, true) + alts(f.flight_alternatives, flightCard, "Other flight options") : `<div class="opt bad"><h3>\u2708 No flight meets the hard constraints</h3></div>`;
@@ -281,6 +298,20 @@ function renderPlan(f, box) {
     h += `<div class="opt c-act"><h3>\u2726 Activities \u00b7 ${fmt(ac.known_total)} ${cur} known</h3>` +
       (ac.days || []).map(d => `<div class="day"><b>${esc(d.date)}</b>${d.items.length ? `<ul>${d.items.map(i => `<li>${esc(i.name)} \u00b7 ${i.price_per_person === 0 ? "free" : fmt(i.total) + " " + cur} <span class="muted mono" style="font-size:11px">[${esc(i.source)}]</span></li>`).join("")}</ul>` : ' <span class="muted">travel / free time</span>'}</div>`).join("") +
       ((ac.unknown_price_items || []).length ? `<div class="muted" style="font-size:12px;margin-top:6px">Unknown price (not counted): ${ac.unknown_price_items.map(i => esc(i.name)).join(", ")}</div>` : "") + `</div>`;
+  }
+  if ((f.reference_prices || []).length) {
+    h += `<div class="opt" style="border-color:rgba(251,191,36,.5)"><h3>ℹ Prices seen for nearby dates (not your dates - indicative)</h3><table class="mini">
+      ${f.reference_prices.map(r => `<tr><td><span class="tag">${esc(r.kind)}</span></td><td>${esc(r.what)}<div class="muted" style="font-size:11px">${esc(r.dates)}</div></td>
+        <td class="mono">${r.amount_in_trip_currency != null ? fmt(r.amount_in_trip_currency) + " " + esc(r.trip_currency) : esc(r.amount + " " + r.currency)} / ${esc(r.per || "")}</td>
+        <td><a href="${esc(r.source_url)}" target="_blank" rel="noopener" style="color:#93c5fd">source</a></td></tr>`).join("")}</table>
+      <div class="muted" style="font-size:11.5px;margin-top:4px">Dates are a hard constraint, so these are not offered as the plan. Converted by code with the official rates.</div></div>`;
+  }
+  if ((f.combinations || []).length) {
+    h += `<div class="opt"><h3>\u2194 Flight \u00d7 hotel combinations (checked by code)</h3><table class="mini"><tr><th>Flight</th><th>Hotel</th><th>Total</th><th>Usable h</th><th></th></tr>
+      ${f.combinations.slice(0, 6).map((c, i) => `<tr><td>${i === 0 && c.viable ? "\u2605 " : ""}${esc(c.flight)}<div class="muted" style="font-size:11px">lands ${esc(c.arrival)} \u00b7 back ${esc(c.return_departure)}</div></td>
+        <td>${esc(c.hotel)}</td><td class="mono">${fmt(c.total)}</td><td class="mono">${c.usable_hours ?? "?"}</td>
+        <td>${c.viable ? '<span class="tag">viable</span>' : '<span class="tag flag">not viable</span>'}${(c.flags || []).length ? `<div class="muted" style="font-size:11px">${esc(c.flags.join("; "))}</div>` : ""}</td></tr>`).join("")}</table>
+      <div class="muted" style="font-size:11.5px;margin-top:4px">Usable hours = return departure \u2212 arrival \u2212 1.5 h airport \u2212 1 h to the hotel.</div></div>`;
   }
   h += `</div><div>`;
   if ((f.red_flags || []).length) h += `<div class="opt redflags"><h3>⚠ Red flags · ${f.red_flags.length}</h3><ul class="unk">${f.red_flags.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;

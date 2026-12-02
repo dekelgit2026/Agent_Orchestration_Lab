@@ -32,3 +32,18 @@ Goal: turn one trip request into ONE final plan that meets the hard constraints.
 
 ## Cost discipline
 Connectors first. Browser only as fallback. Prefer smaller model for specialists (model: sonnet in frontmatter). Report estimated tool calls at the end.
+
+## V2 additions (V1 = git tag v1-baseline). Principle: code fetches and computes, the model searches and copies.
+- INTAKE resolves places in code: city / airport / metro text -> metro code + airports (built-in table; a live engine may
+  ask one small Haiku call; unknown -> ask once with suggestions). Specialists never ask for an airport code.
+- COVERAGE is known in code before delegating: an uncovered route/city gets web-only research from the first call;
+  an uncovered city skips the activity-planner (no sources). Web budget per run: 4 searches + 4 page reads.
+- EVIDENCE in code: synthetic / live / estimate; totals = per person x travelers and nightly x nights x rooms; foreign
+  prices converted with the official rates. "success" only with synthetic or live evidence.
+- COMBINATIONS in code: every flight x hotel pair (top 3 each) checked for max stops, budget, hotel check-in vs arrival
+  (overnight arrivals), check-out vs return, usable hours (return departure - arrival - 1.5 h airport - 1 h hotel),
+  late arrival / early departure. The best viable pair is the plan; the specialists' own ranking breaks ties.
+  None viable -> "no viable plan" + the fix. Activities outside the usable time are removed by code.
+- Prices seen for other dates are reported as reference prices (indicative), never as the plan.
+- Run budget: 10 agent calls, 50 tool calls, 240 s, $0.25. Specialists on Haiku. Invalid specialist JSON -> one repair
+  turn, then code rebuilds the result from the connectors.

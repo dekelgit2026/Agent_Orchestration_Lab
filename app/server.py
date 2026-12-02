@@ -52,7 +52,7 @@ PRESETS = [
      "trip": BASE_TRIP, "budget": 5000, "preferences": BASE_PREF, "faults": {"sloppy_flight": True}},
     {"id": "T6", "label": "6. Expedia connector down", "expect": "retry once, continue on eDreams, note it in unknowns",
      "trip": BASE_TRIP, "budget": 5000, "preferences": BASE_PREF, "faults": {"down": ["expedia"]}},
-    {"id": "T7", "label": "7. Connectors down -> web fallback", "expect": "both connectors fail, Tier 2 web search on approved sites (no Booking.com) finds flight + hotel; prices labelled as web evidence",
+    {"id": "T7", "label": "7. Connectors down -> web fallback", "expect": "both connectors fail, Tier 2 web search on approved sites (no Booking.com) finds flight + hotel; in Demo the web is simulated, so prices are labelled synthetic",
      "trip": BASE_TRIP, "budget": 5000, "preferences": BASE_PREF, "faults": {"down": ["expedia", "edreams"]}},
     {"id": "T9", "label": "9. Connectors AND web down", "expect": "Tier 1 and Tier 2 both fail: no re-delegation (would not help), status failed, honest 'retry later'",
      "trip": BASE_TRIP, "budget": 5000, "preferences": BASE_PREF, "faults": {"down": ["expedia", "edreams", "web"]}},
@@ -60,6 +60,10 @@ PRESETS = [
      "trip": {**BASE_TRIP, "return": "2027-01-16"}, "budget": 3000,
      "preferences": {**BASE_PREF, "interests": [], "notes": "quick business trip - just a flight + 2 nights to sleep, nothing fancy, central hotel for easy commute"},
      "faults": {}},
+    {"id": "T10", "label": "10. City names: Tel Aviv -> Rome", "expect": "V2: 'Rome' resolved in code to ROM (FCO, CIA) - no airport-code question. Not covered by the lab connectors: a live engine searches approved sites from the first call (indicative/live prices labelled); the Demo engine says honestly it has no web for this route",
+     "trip": {**BASE_TRIP, "origin": "Tel Aviv", "destination": "Rome"}, "budget": 6000, "preferences": BASE_PREF, "faults": {}},
+    {"id": "T11", "label": "11. Misspelled place: 'Barcelonna'", "expect": "V2: place not recognised -> the orchestrator asks once with a suggestion ('did you mean Barcelona?'), runs nothing",
+     "trip": {**BASE_TRIP, "destination": "Barcelonna"}, "budget": 5000, "preferences": BASE_PREF, "faults": {}},
 ]
 
 

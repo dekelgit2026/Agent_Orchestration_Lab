@@ -18,12 +18,26 @@ def _load(name):
     return json.loads((FIX / name).read_text(encoding="utf-8"))
 
 
-CITY_CODES = {"athens": "ATH", "ath": "ATH", "tel aviv": "TLV", "tlv": "TLV"}
+import places
 
 
 def city_code(s):
-    s = (s or "").strip().lower()
-    return CITY_CODES.get(s, s.upper()[:3])
+    """V2: any city / airport / metro code -> metro code via the place resolver (V1 took the first 3 letters)."""
+    return places.metro_of(s)
+
+
+# Evidence classes (V2), assigned by CODE: synthetic = lab fixture; live = read on a real page in this run, date-specific;
+# estimate = indicative 'from' price or a number without a page behind it (shown, flagged, never "success").
+EVIDENCE_CLASSES = ("synthetic", "live", "estimate")
+
+
+def coverage(origin, destination):
+    """What the Tier-1 connectors cover - known in code BEFORE any agent runs (V1 found out only after empty calls)."""
+    route = f"{city_code(origin)}-{city_code(destination)}"
+    dest = city_code(destination)
+    return {"route": route, "flights": route in _load("flights.json")["routes"],
+            "hotels": dest in _load("hotels.json")["cities"], "activities": dest in _load("activities.json")["cities"],
+            "nearby": dest in _load("nearby.json")["cities"]}
 
 
 def now_iso():
@@ -52,7 +66,7 @@ def _search_flights(source, args, faults):
             "price_per_person": r["price_per_person"], "currency": "ILS",
             "total_all_travelers": r["price_per_person"] * adults, "travelers": adults,
             "baggage": r["baggage"] if r["baggage"] else "not stated",
-            "remarks": r.get("note", ""),
+            "remarks": r.get("note", ""), "evidence_hint": "synthetic",
         })
     return {"source": source, "retrieved_at": now_iso(), "fixture": True, "route": route, "results": out}
 
@@ -79,7 +93,7 @@ def _search_hotels(source, args, faults):
             "rating": r["rating"] if r["rating"] is not None else "not stated",
             "cancellation": r["cancellation"] or "not stated",
             "supplied_by": r.get("partner", source),
-            "remarks": r.get("note", ""),
+            "remarks": r.get("note", ""), "evidence_hint": "synthetic",
         })
     return {"source": source, "retrieved_at": now_iso(), "fixture": True, "city": city, "results": out}
 
@@ -114,8 +128,7 @@ WEB_SOURCES = {
                 "expedia.com", "elal.com", "aegeanair.com", "wizzair.com", "ryanair.com", "israir.co.il", "arkia.com"],
     "hotels": ["google.com", "hotels.com", "expedia.com", "agoda.com", "trip.com", "kayak.com", "tripadvisor.com",
                "hostelworld.com", "marriott.com", "hilton.com", "accor.com"],
-    "places": ["google.com", "openstreetmap.org", "wikivoyage.org", "tripadvisor.com", "thisisathens.org",
-               "visitgreece.gr", "timeout.com", "lonelyplanet.com"],
+    "places": ["google.com", "openstreetmap.org", "wikivoyage.org", "tripadvisor.com", "timeout.com", "lonelyplanet.com"],   # V2: city-neutral
 }
 # Not searched by agents: their terms prohibit automated access / scraping (verify before changing).
 # Airbnb is offered only as a manual link the traveler opens themselves.
@@ -259,11 +272,18 @@ def anthropic_tool_defs(agent):
             for n in client_tools(agent)]
 
 
-def anthropic_web_tools(agent):
-    """Real server-side web tools for the Claude API engine, restricted to the approved domains."""
+def anthropic_web_tools(agent, searches=2, fetches=2, model=""):
+    """Real server-side web tools, restricted to the approved domains. V2: the budget is the RUN's remaining web budget
+    (shared by all agents); Haiku uses the basic tool versions (dynamic filtering needs Sonnet/Opus)."""
     kind = WEB_KIND.get(agent)
     doms = WEB_SOURCES[kind] if kind else sorted(set(WEB_SOURCES["flights"] + WEB_SOURCES["hotels"]))
     doms = [d for d in doms if d not in BLOCKED_SOURCES]
-    return [{"type": "web_search_20260209", "name": "web_search", "max_uses": 2, "allowed_domains": doms},
-            {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 3, "allowed_domains": doms,
-             "max_content_tokens": 6000}]
+    basic = "haiku" in model
+    out = []
+    if searches > 0:
+        out.append({"type": "web_search_20250305" if basic else "web_search_20260209", "name": "web_search",
+                    "max_uses": searches, "allowed_domains": doms})
+    if fetches > 0:
+        out.append({"type": "web_fetch_20250910" if basic else "web_fetch_20260209", "name": "web_fetch",
+                    "max_uses": fetches, "allowed_domains": doms, "max_content_tokens": 3000})
+    return out

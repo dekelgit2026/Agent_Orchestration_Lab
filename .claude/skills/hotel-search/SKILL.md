@@ -6,7 +6,7 @@ Allowed sources (architect decision, agent may not add):
 1. Expedia connector (search_hotels)
 2. eDreams connector (search_hotels)
 3. Tier 2 web fallback (ONLY after both connectors failed): hotels.com, expedia.com, agoda.com, trip.com, kayak.com, tripadvisor.com, google.com (Hotels), hostelworld.com, marriott.com, hilton.com, accor.com. NOT Booking.com.
-   Web prices: evidence "web", cite source URL, total stay incl. taxes if shown (else say so); status at most "partial". List kept in app/tools.py (WEB_SOURCES).
+   Web prices: evidence "live" (date-specific) or "estimate" ('from'/indicative), cite source URL, total stay incl. taxes if shown (else say so); status at most "partial". List kept in app/tools.py (WEB_SOURCES).
 
 Loop
 1. Check inputs: destination/area, check-in, check-out, guests, hotel budget (total), must-haves.
