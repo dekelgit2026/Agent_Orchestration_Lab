@@ -81,6 +81,7 @@ class Run:
         self.coverage = {}
         self.places = {}
         self.web_open_for = {}
+        self.researched = set()
 
     def emit(self, actor, action, **kw):
         ev = {"ts": datetime.now().isoformat(timespec="milliseconds"), "t": round(time.time() - self.t0, 2),
@@ -472,6 +473,7 @@ def research_insufficient(run, engine, results, budgets):
                  f"max stops {(run.req.get('preferences') or {}).get('max_stops', 1)}, for an option at or under {target:,} {t['currency']} "
                  f"in total. Report prices in original_price; prices for other dates go to reference_prices.")
         run.web_open_for[a] = True
+        run.researched.add(a)
         budgets[a] = target
         run.emit("orchestrator", "fallback.open", reason="insufficient", agent=a,
                  detail=f"{a}: nothing fits its share{f' (cheapest compliant {cheapest:,.0f})' if cheapest else ''} - one web research call "
@@ -727,12 +729,17 @@ def decide_redelegation(run, results, budgets, failed):
     spend = {a: _spend(a, r) for a, r in results.items()}
     # unused budget only from agents that stayed within their own share
     leftover = sum(budgets[a] - spend[a] for a in results if spend[a] is not None and spend[a] <= budgets[a])
+    if getattr(run, "researched", None):
+        leftover = 0      # research already re-allocated the budget; re-spending it on another agent only churns
 
     def no(agent, why):
         run.emit("orchestrator", "decide", agent=agent, decision="no re-delegation", why=why)
 
     for chk, why in failed:
         agent = CHECK_OWNER.get(chk.split(" ")[0])
+        if agent in getattr(run, "researched", set()) and chk in ("flight present", "hotel present"):
+            no(agent, "it already searched the web for a cheaper option in this run; a retry would repeat the same search")
+            continue
         if chk in ("flight present", "hotel present"):
             res = results[agent]
             sr = str(res.get("stop_reason", "")).lower()

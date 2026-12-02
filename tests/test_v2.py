@@ -189,6 +189,15 @@ class Orchestration(Base):
         self.assertEqual(run.final["status"], "partial")
         self.assertIn("agent calls", run.final["budget_hit"])
 
+    def test_no_rerun_after_research(self):
+        run = orchestrator.Run({"engine": "api", "trip": {"currency": "ILS", "travelers": 2}, "budget": 2000})
+        run.researched.add("flight-searcher")
+        res = {"flight-searcher": {"options": [], "rejected": [{"total": 1290, "reason": "over budget"}]},
+               "hotel-searcher": {"options": [hotel()]}}
+        plan = orchestrator.decide_redelegation(run, res, {"flight-searcher": 1200, "hotel-searcher": 800},
+                                                [("flight present", "no flight option")])
+        self.assertEqual(plan, {})
+
     def test_budget_reallocation_still_works(self):
         run = run_case("T4")
         self.assertEqual(run.final["rounds_used"], 1)
