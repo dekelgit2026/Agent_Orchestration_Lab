@@ -437,6 +437,56 @@ def trim_activities(run, results):
     return removed
 
 
+def research_insufficient(run, engine, results, budgets):
+    """V2 trigger 'insufficient': a REQUIRED specialist found nothing that fits (connectors answered, so the V1 error rule
+    never opened the web). One web-only research call for that specialist, with a target price; the optional activities
+    give their share back first, because a flight + hotel without activities beats no trip."""
+    if engine == "demo":
+        return
+    for a in ("flight-searcher", "hotel-searcher"):
+        r = results.get(a) or {}
+        if r.get("options") or r.get("status") == "needs_input" or run.web_open_for.get(a):
+            continue
+        if run.web_budget["search"] <= 0 and run.web_budget["fetch"] <= 0:
+            run.emit("orchestrator", "research.skip", target=a, detail="the run's web budget is used up")
+            continue
+        other = "hotel-searcher" if a == "flight-searcher" else "flight-searcher"
+        other_spend = _spend(other, results.get(other) or {})
+        target = int(run.req["budget"] - (other_spend if isinstance(other_spend, (int, float)) else budgets.get(other, 0)))
+        if target <= 0:
+            continue
+        if "activity-planner" in results and target > budgets.get(a, 0):
+            run.skipped["activity-planner"] = "its budget share was given to the flight/hotel search (a trip without activities beats no trip)"
+            results.pop("activity-planner")
+            budgets.pop("activity-planner", None)
+            run.emit("orchestrator", "decide.continue", agent="activity-planner",
+                     reason="activities are optional: their share is released so the required search can try for a cheaper option")
+        cheapest = _cheapest_over_budget(r, budgets.get(a, 0))      # price-only rejections (not stops / dates)
+        kind = "round-trip flights" if a == "flight-searcher" else "hotels"
+        t = run.req["trip"]
+        brief = (f"The lab connectors found no {kind} that fit"
+                 + (f" (cheapest compliant they had: {cheapest:,.0f} {t['currency']})" if cheapest else "")
+                 + f". Only web_search and web_fetch are available. Search approved sites (metasearch such as skyscanner, kayak, "
+                 f"google flights, momondo; airline and Israeli travel sites) for {(t.get('origin_place') or {}).get('city')} -> "
+                 f"{(t.get('destination_place') or {}).get('city')}, {t['depart']} to {t['return']}, {t['travelers']} traveler(s), "
+                 f"max stops {(run.req.get('preferences') or {}).get('max_stops', 1)}, for an option at or under {target:,} {t['currency']} "
+                 f"in total. Report prices in original_price; prices for other dates go to reference_prices.")
+        run.web_open_for[a] = True
+        budgets[a] = target
+        run.emit("orchestrator", "fallback.open", reason="insufficient", agent=a,
+                 detail=f"{a}: nothing fits its share{f' (cheapest compliant {cheapest:,.0f})' if cheapest else ''} - one web research call "
+                        f"with target {target:,} (web budget left {run.web_budget})")
+        m = mission_for(run, a, target, retry_reason="insufficient: research on the web")
+        m["research"] = {"reason": "insufficient", "brief": brief}
+        res = _call_agent(run, engine, a, m, "research")
+        if res.get("options"):
+            results[a] = res
+        else:                                   # keep what the research DID see: prices for other dates, its unknowns
+            r.setdefault("reference_prices", []).extend(res.get("reference_prices") or [])
+            r.setdefault("unknowns", []).extend(["web research: " + str(u) for u in (res.get("unknowns") or [])[:4]])
+            r["research_note"] = res.get("stop_reason")
+
+
 def resolve_places(run):
     """Intake: city / airport / metro text -> codes, BEFORE any agent runs (V1 only understood 3-letter codes)."""
     trip, engine = run.req["trip"], run.req.get("engine", "demo")
@@ -619,6 +669,7 @@ def _pipeline(run, engine, needed, skip_reason):
         for a, f in futs.items():
             results[a] = f.result()
     run.emit("orchestrator", "fan_out.done", parallel=True)
+    research_insufficient(run, engine, results, budgets)
 
     rounds = 0
     while True:
@@ -735,8 +786,8 @@ def _suggest(results, req):
     if cov and not (cov.get("flights") and cov.get("hotels")):
         tips.append("This route/city is not covered by the lab connectors, so only the web was searched; it showed no usable "
                     "prices for these dates. Try nearby dates, or check the manual links.")
-    down = [a.split("-")[0] for a, r in results.items()
-            if not cov.get("flights", True) is False and not (r.get("options")) and re.search(r"connector|unavailable|503|failed twice", str(r.get("stop_reason", "")) + " ".join(map(str, r.get("unknowns", []))), re.I)]
+    down = [a.split("-")[0] for a, r in results.items()       # real tool errors only - not the word "connector" in a reason
+            if not (r.get("options")) and re.search(r"unavailable|HTTP 503|failed twice", " ".join(map(str, r.get("unknowns", []))), re.I)]
     down = [] if cov and not (cov.get("flights") and cov.get("hotels")) else down
     if down:
         tips.append(f"{' and '.join(down)} search tools were unavailable - retry when the connectors are back; this is not a budget or date problem.")

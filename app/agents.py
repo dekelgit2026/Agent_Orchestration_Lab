@@ -68,6 +68,8 @@ def tier2_rules(agent):
     return (f"""- TIER 2 WEB FALLBACK. Use it ONLY after every connector failed (retry each connector once first).
   The runtime then enables web search / page reading on approved {kind} sites only: {", ".join(_tools.WEB_SOURCES[kind])}.
   Never use or cite {", ".join(_tools.BLOCKED_SOURCES)}. Read-only: no sign-in, no forms, no booking.
+  Respect robots.txt: read public listing pages only (e.g. kishrey-teufa.co.il/last_minute/flights.html), never a site's
+  search-results pages.
   Web prices are evidence only if you SAW them: "evidence":"live" for a date-specific price on the page, "estimate" for a
   'from'/indicative price; "source" = the site domain, "source_url" = the page URL,
   "price_basis" = exactly what the price represents (e.g. "fare shown for 14-17 Jan, 2 adults" or "lowest 'from' price for January").

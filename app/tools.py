@@ -125,7 +125,8 @@ def _search_activities(args, faults):
 # automated assistants). Used ONLY after every Tier-1 connector of the agent has failed.
 WEB_SOURCES = {
     "flights": ["google.com", "kayak.com", "skyscanner.net", "skyscanner.com", "momondo.com", "kiwi.com",
-                "expedia.com", "elal.com", "aegeanair.com", "wizzair.com", "ryanair.com", "israir.co.il", "arkia.com"],
+                "expedia.com", "elal.com", "aegeanair.com", "wizzair.com", "ryanair.com", "israir.co.il", "arkia.com",
+                "kishrey-teufa.co.il"],   # robots.txt checked 3 Dec 2026: public pages allowed, /flights/searchresults/ disallowed
     "hotels": ["google.com", "hotels.com", "expedia.com", "agoda.com", "trip.com", "kayak.com", "tripadvisor.com",
                "hostelworld.com", "marriott.com", "hilton.com", "accor.com"],
     "places": ["google.com", "openstreetmap.org", "wikivoyage.org", "tripadvisor.com", "timeout.com", "lonelyplanet.com"],   # V2: city-neutral
