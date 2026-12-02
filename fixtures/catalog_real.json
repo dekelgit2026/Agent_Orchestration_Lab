@@ -491,6 +491,118 @@
    "image_page": "https://www.zap.co.il/model.aspx?modelid=1222531",
    "model_id": "r-msi-a13vfk",
    "retrieved_at": "2026-12-02T10:54:56Z"
+  },
+  {
+   "brand": "Lenovo",
+   "model": "IdeaPad Slim 3 15IRU8",
+   "model_code": "82X700GTIV",
+   "specs": {
+    "cpu": "Intel Core i3",
+    "ram_gb": 8,
+    "screen_in": 15.6
+   },
+   "zap_min_price_ils": 1636,
+   "zap_stores": 4,
+   "zap_rating": 5,
+   "zap_reviews": 1,
+   "category": "laptop",
+   "zap_url": "https://www.zap.co.il/model.aspx?modelid=1246163",
+   "maker_url": "",
+   "image_url": "https://img.zap.co.il/pics/7/7/7/0/94440777c.gif",
+   "image_source": "zap.co.il",
+   "image_page": "https://www.zap.co.il/model.aspx?modelid=1246163",
+   "model_id": "r-lenovo-82x700gtiv",
+   "retrieved_at": "2026-12-02T17:40:43Z"
+  },
+  {
+   "brand": "Lenovo",
+   "model": "IdeaPad Slim 3 15IRU8",
+   "model_code": "82X700GUIV",
+   "specs": {
+    "cpu": "Intel Core i3",
+    "ram_gb": 8,
+    "screen_in": 15.6
+   },
+   "zap_min_price_ils": 2299,
+   "zap_stores": 2,
+   "zap_rating": null,
+   "zap_reviews": null,
+   "category": "laptop",
+   "zap_url": "https://www.zap.co.il/model.aspx?modelid=1246217",
+   "maker_url": "",
+   "image_url": "https://img.zap.co.il/pics/6/0/3/1/94461306c.gif",
+   "image_source": "zap.co.il",
+   "image_page": "https://www.zap.co.il/model.aspx?modelid=1246217",
+   "model_id": "r-lenovo-82x700guiv",
+   "retrieved_at": "2026-12-02T17:40:43Z"
+  },
+  {
+   "brand": "Asus",
+   "model": "Zenbook 14",
+   "model_code": "UX3405CA-PZ537",
+   "specs": {
+    "cpu": "Intel Core Ultra 5 225H",
+    "gpu": "Intel Arc Graphics",
+    "ram_gb": 16,
+    "storage_gb": 512,
+    "screen_in": 14
+   },
+   "zap_min_price_ils": 4930,
+   "zap_stores": 1,
+   "zap_rating": null,
+   "zap_reviews": null,
+   "category": "laptop",
+   "zap_url": "https://www.zap.co.il/model.aspx?modelid=1245349",
+   "maker_url": "",
+   "image_url": "https://img.zap.co.il/pics/6/8/5/6/94256586c.gif",
+   "image_source": "zap.co.il",
+   "image_page": "https://www.zap.co.il/model.aspx?modelid=1245349",
+   "model_id": "r-asus-ux3405ca-pz537",
+   "retrieved_at": "2026-12-02T17:40:43Z"
+  },
+  {
+   "brand": "Asus",
+   "model": "Zenbook 14 OLED",
+   "model_code": "UX3405MA-PP637",
+   "specs": {
+    "cpu": "Intel Core Ultra 7",
+    "ram_gb": 32,
+    "screen_in": 14
+   },
+   "zap_min_price_ils": 4491,
+   "zap_stores": 1,
+   "zap_rating": null,
+   "zap_reviews": null,
+   "category": "laptop",
+   "zap_url": "https://www.zap.co.il/model.aspx?modelid=1233752",
+   "maker_url": "",
+   "image_url": "https://img.zap.co.il/pics/1/6/4/1/92421461c.gif",
+   "image_source": "zap.co.il",
+   "image_page": "https://www.zap.co.il/model.aspx?modelid=1233752",
+   "model_id": "r-asus-ux3405ma-pp637",
+   "retrieved_at": "2026-12-02T17:40:43Z"
+  },
+  {
+   "brand": "Asus",
+   "model": "Zenbook 14 OLED",
+   "model_code": "UX3405CA-PP257",
+   "specs": {
+    "cpu": "Intel Core Ultra 9",
+    "ram_gb": 32,
+    "screen_in": 14
+   },
+   "zap_min_price_ils": 6239,
+   "zap_stores": 1,
+   "zap_rating": 5,
+   "zap_reviews": 1,
+   "category": "laptop",
+   "zap_url": "https://www.zap.co.il/model.aspx?modelid=1243133",
+   "maker_url": "",
+   "image_url": "https://img.zap.co.il/pics/9/0/9/6/93776909c.gif",
+   "image_source": "zap.co.il",
+   "image_page": "https://www.zap.co.il/model.aspx?modelid=1243133",
+   "model_id": "r-asus-ux3405ca-pp257",
+   "retrieved_at": "2026-12-02T17:40:43Z"
   }
  ],
  "_note": "REAL catalog SNAPSHOT built by tools/build_catalog.py from public Zap model pages (robots.txt respected). Prices/ratings as seen on the build date, not live offers. Photos are the pages' own share images, hotlinked, not stored.",

@@ -8,6 +8,8 @@
 Nothing is bought; Zap's search page (disallowed by robots.txt) is never used. Prices are a dated SNAPSHOT.
 
 Usage:  python tools/build_catalog.py laptop dishwasher refrigerator      (needs ANTHROPIC_API_KEY in .env)
+        python tools/build_catalog.py --wide laptop    V2: laptops across all price bands. MEASURED 2 Dec 2026: ~$1.00, only 5 new
+                                                       models (Zap search rarely returns model pages) - do not repeat as is
 """
 import json
 import os
@@ -38,7 +40,19 @@ NEEDS = {   # two targeted searches per category -> more distinct models for the
     "refrigerator": ["6 two-door top or bottom freezer refrigerators from Samsung, LG, Bosch, Haier, Sharp",
                      "4 side-by-side or French-door refrigerators from Samsung, LG, Hisense, Whirlpool"],
 }
+# V2: the first snapshot was 7 laptops, mostly gaming - useless for a 1,800-4,000 ILS office/student laptop.
+# --wide covers every price band so the free feasibility gate and the scout see the real market.
+NEEDS_WIDE = {
+    "laptop": ["6 budget laptops around 1,500-2,500 ILS (Lenovo IdeaPad / V-series, HP 15 / 250, Asus Vivobook Go, Acer Aspire, Dell Vostro)",
+               "6 mid-range everyday laptops around 2,500-4,000 ILS with 16GB RAM (Lenovo IdeaPad Slim, HP Pavilion, Asus Vivobook, Acer Swift Go, Dell Inspiron)",
+               "6 light thin-and-light 13-14 inch laptops under 1.4 kg (Asus Zenbook, Lenovo Yoga Slim, HP OmniBook / Envy, Acer Swift, Dell XPS)",
+               "6 Apple MacBook Air and MacBook Pro models currently sold",
+               "6 business laptops (Lenovo ThinkPad E/T, HP ProBook / EliteBook, Dell Latitude)",
+               "6 2-in-1 convertible or student laptops (Lenovo Yoga / IdeaPad Flex, HP Envy x360, Asus Vivobook Flip)",
+               "6 entry gaming laptops around 3,500-5,000 ILS (Lenovo LOQ, Acer Nitro, HP Victus, Asus TUF)"],
+}
 HEB = {"laptop": "מחשב נייד", "dishwasher": "מדיח כלים", "refrigerator": "מקרר"}
+MAX_SEARCHES = 6
 cost = {"in": 0, "out": 0, "searches": 0}
 
 
@@ -81,7 +95,7 @@ def find_pages(category, need):
          f"do not open pages. Return ONE ```json list of objects {{\"url\":..., \"title\":...}} with only zap.co.il model.aspx / models.aspx URLs "
          f"you saw in results, different models, no duplicates.")
     res = call([{"role": "user", "content": q}],
-               tools=[{"type": "web_search_20260209", "name": "web_search", "max_uses": 6, "allowed_domains": ["zap.co.il"]}])
+               tools=[{"type": "web_search_20260209", "name": "web_search", "max_uses": MAX_SEARCHES, "allowed_domains": ["zap.co.il"]}])
     if isinstance(res, dict):                      # tolerate {"results":[...]} or {"pages":[...]}
         res = next((v for v in res.values() if isinstance(v, list)), [])
     out, seen, listings = [], set(), []
@@ -179,9 +193,18 @@ def read_page(url):
             "excerpt": excerpt}
 
 
-def extract(category, pages):
-    payload = [{"i": i, "url": p["url"], "title": p.get("title"), "schema_org": p.get("ld"), "text": p.get("excerpt")}
-               for i, p in enumerate(pages) if not p.get("error")]
+def extract(category, pages, chunk=12):
+    """Extract in chunks (one model call per ~12 pages) so a wide build stays within one response."""
+    rows = []
+    good = [i for i, p in enumerate(pages) if not p.get("error")]
+    for k in range(0, len(good), chunk):
+        rows += _extract(category, pages, good[k:k + chunk]) or []
+    return rows
+
+
+def _extract(category, pages, idx):
+    payload = [{"i": i, "url": pages[i]["url"], "title": pages[i].get("title"), "schema_org": pages[i].get("ld"),
+                "text": pages[i].get("excerpt")} for i in idx]
     q = (f"Below are excerpts of Zap model pages (Hebrew) for category '{category}'. For EACH item return ONLY facts present in its "
          f"text/schema_org: brand, model (marketing name in English if shown, else as shown), model_code, specs with keys "
          f"[{SPECS[category]}] (numbers as numbers; omit unknown keys), zap_min_price_ils (lowest price shown), zap_stores "
@@ -195,12 +218,18 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:48]
 
 
-def main(categories):
+def main(categories, wide=False):
+    global MAX_SEARCHES
     env_key()
+    if wide:
+        MAX_SEARCHES = 3                       # many targeted queries, few searches each: ~$0.03 per query
     out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {"models": []}
     for cat in categories:
         print(f"== {cat}")
-        urls = list(dict.fromkeys(u for need in NEEDS[cat] for u in find_pages(cat, need)))
+        needs = NEEDS_WIDE.get(cat, NEEDS[cat]) if wide else NEEDS[cat]
+        urls = list(dict.fromkeys(u for need in needs for u in find_pages(cat, need)))
+        known = {m.get("zap_url") for m in out["models"]}
+        urls = [u for u in urls if u not in known]          # never pay to re-read a page already in the snapshot
         print(f"  step 1: {len(urls)} Zap model pages found")
         pages = [read_page(u) for u in urls]
         print(f"  step 2: read {sum(1 for p in pages if not p.get('error'))}/{len(pages)} pages, "
@@ -234,4 +263,5 @@ def main(categories):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["laptop", "dishwasher", "refrigerator"])
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(args or ["laptop", "dishwasher", "refrigerator"], wide="--wide" in sys.argv)
