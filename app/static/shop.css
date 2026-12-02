@@ -27,12 +27,12 @@ input.f:focus,textarea.f:focus{border-color:var(--coral);box-shadow:0 0 0 3px rg
 .funnel .st em{display:block;font-style:normal;font-size:10.5px;color:var(--dim);margin-top:2px}
 .funnel .st:last-child{background:linear-gradient(135deg,rgba(255,122,89,.18),rgba(255,181,71,.08));border-color:rgba(255,122,89,.45)}
 .funnel .ar{align-self:center;color:var(--dim);font-size:18px}
-.shelf{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:14px;align-items:start}
+.shelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch}
 .pcard{position:relative;border-radius:16px;background:var(--panel);border:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column}
 .pcard.top{border-color:rgba(126,224,129,.55);box-shadow:0 0 0 1px rgba(126,224,129,.25),0 12px 40px rgba(0,0,0,.35)}
-.pcard .media{position:relative;height:170px;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#2b2140,#160f20)}
-.pcard.top .media{height:200px}
-.pcard .media img{max-width:88%;max-height:88%;object-fit:contain;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))}
+.pcard .media{position:relative;aspect-ratio:1/1;max-height:300px;width:100%;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 50% 40%,#2b2140,#160f20)}
+.pcard .media.photo{background:linear-gradient(180deg,#ffffff,#f1edf4)}
+.pcard .media img{width:100%;height:100%;object-fit:contain;padding:14px 18px 22px;display:block}
 .pcard .media svg:not(.ring){width:62%;height:auto;filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))}
 .pcard .media svg.ring{position:absolute;top:8px;right:10px;width:54px;height:54px;filter:none}
 .pcard .imgsrc{position:absolute;bottom:6px;left:8px;font-size:10px;color:var(--dim);background:rgba(15,11,20,.7);padding:2px 6px;border-radius:6px}
@@ -68,3 +68,13 @@ input.f:focus,textarea.f:focus{border-color:var(--coral);box-shadow:0 0 0 3px rg
 .manual a:hover{border-color:var(--coral)}
 .below{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
 @media (max-width:1300px){.shelf{grid-template-columns:1fr}.manual{grid-template-columns:1fr 1fr}.below{grid-template-columns:1fr}}
+
+.pcard .media.photo .imgsrc{background:rgba(255,255,255,.85);color:#6b5a7a}
+.pcard .media.photo .badge:not(.top){background:#efe8f4;color:#5b4a6c}
+.pcard .body{flex:1}
+.pcard .cta{margin-top:auto}
+#v-store .shelf{margin-top:4px}
+/* separate-window mode: no sidebar, full width */
+body.solo .shell{grid-template-columns:1fr}
+body.solo nav.side{display:none}
+body.solo #v-store .vhead p{display:none}

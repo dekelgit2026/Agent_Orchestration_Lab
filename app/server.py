@@ -61,6 +61,18 @@ PRESETS = [
     {"id": "S9", "label": "9. New category: air fryer", "expect": "catalog has no air fryers -> Demo stops honestly; a live engine discovers models on the web (Tier 2)",
      "need": {"category": "air fryer", "query": "5L air fryer with a basket", "must_haves_text": "", "brands": "", "priority": "balanced", "notes": ""},
      "budget": 700, "faults": {}},
+    {"id": "R1", "label": "R1. REAL: gaming laptop, 6,500 ILS", "catalog": "real",
+     "expect": "real models from the Zap snapshot with real photos; RTX laptops within budget ranked; prices labelled as a dated snapshot",
+     "need": {"category": "laptop", "query": "gaming laptop for new games at 1080p", "must_haves_text": "ram_gb >= 16", "brands": "", "priority": "balanced", "notes": ""},
+     "budget": 6500, "faults": {}},
+    {"id": "R2", "label": "R2. REAL: dishwasher, 2,500 ILS", "catalog": "real",
+     "expect": "only models whose page showed place_settings can pass the must-have (unknown spec = not met); real photos",
+     "need": {"category": "dishwasher", "query": "family dishwasher, good value", "must_haves_text": "place_settings >= 13", "brands": "", "priority": "balanced", "notes": ""},
+     "budget": 2500, "faults": {}},
+    {"id": "R3", "label": "R3. REAL: family fridge 350L+, 5,000 ILS", "catalog": "real",
+     "expect": "real refrigerators of 350L+ within budget; the 13,497 ILS LG and 5,799 Hisense are rejected on price",
+     "need": {"category": "refrigerator", "query": "family refrigerator for 4 people", "must_haves_text": "capacity_l >= 350", "brands": "", "priority": "balanced", "notes": ""},
+     "budget": 5000, "faults": {}},
     {"id": "S10", "label": "10. Repeat case 1 (cache)", "expect": "run after case 1: the deal hunter hits the 6h price cache and makes fewer calls",
      "need": LAPTOP, "budget": 4500, "faults": {}},
 ]
@@ -110,7 +122,7 @@ class H(BaseHTTPRequestHandler):
             refresh = "refresh" in parse_qs(u.query)
             if refresh:
                 load_env()
-            self._json({"engines": engines.engine_status(refresh), "presets": PRESETS})
+            self._json({"engines": engines.engine_status(refresh), "presets": PRESETS, "real_catalog": db.real_info()})
         elif p == "/api/runs":
             self._json(list_runs())
         elif p.startswith("/api/runs/"):

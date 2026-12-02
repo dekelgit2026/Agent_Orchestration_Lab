@@ -16,7 +16,7 @@ WEB_SOURCES = {
               "lastprice.co.il", "shekem-electric.co.il"],
     "specs": ["zap.co.il", "lenovo.com", "dell.com", "hp.com", "asus.com", "apple.com", "acer.com", "msi.com",
               "bosch-home.com", "samsung.com", "electrolux.com", "miele.com", "beko.com", "haier.com", "notebookcheck.net"],
-    "reviews": ["zap.co.il", "notebookcheck.net", "rtings.com", "techradar.com", "pcmag.com", "tomsguide.com"],
+    "reviews": ["zap.co.il", "notebookcheck.net", "rtings.com", "techradar.com", "tomsguide.com"],   # pcmag.com removed: blocks Anthropic's crawler
 }
 # Agents never search these: their terms prohibit robots / automated data extraction (verify before changing).
 # They are offered to the shopper as manual links instead.
@@ -46,7 +46,8 @@ def _down(faults, name):
 def _offer_row(o):
     landed = (o["price"] or 0) + (o["shipping"] or 0)
     return {"offer_id": f"{o['site']}#{o['id']}", "site": o["site"], "seller": o["seller"], "price": o["price"],
-            "shipping": o["shipping"], "landed_total": landed, "currency": "ILS", "in_stock": o["in_stock"],
+            "shipping": o["shipping"] if o["shipping"] is not None else "not stated", "landed_total": landed,
+            "evidence_hint": "snapshot" if o["origin"] == "catalog" else None, "currency": "ILS", "in_stock": o["in_stock"],
             "delivery_days": o["delivery_days"] if o["delivery_days"] is not None else "not stated",
             "warranty": o["warranty"], "importer": o["importer"], "url": o["url"], "origin": o["origin"],
             "retrieved_at": o["retrieved_at"], "remarks": o.get("remarks") or ""}
@@ -56,14 +57,16 @@ def _offer_row(o):
 def catalog_search(args, faults):
     _down(faults, "catalog")
     cat = (args.get("category") or "").lower().strip()
-    rows = db.find_models(cat or None, args.get("query"))
+    dataset = "real" if (faults or {}).get("_catalog") == "real" else "sample"
+    rows = db.find_models(cat or None, args.get("query"), dataset)
     if not rows:
         raise ToolError(f"no models in the local catalog for category '{cat}' - not covered yet")
     br = db.brands()
     return {"source": "local catalog (SQLite)", "retrieved_at": now_iso(), "results": [
         {"model_id": r["id"], "category": r["category"], "brand": r["brand"], "model": r["model"], "aliases": r["aliases"],
          "specs": r["specs"], "brand_tier": (br.get(r["brand"]) or {}).get("tier", "unknown"),
-         "brand_service_il": (br.get(r["brand"]) or {}).get("il_service", "unknown"), "origin": r["origin"]} for r in rows]}
+         "brand_service_il": (br.get(r["brand"]) or {}).get("il_service", "unknown"), "origin": r["origin"],
+         "image_url": r.get("image_url") or "", "image_source": r.get("image_source") or "", "source_url": r.get("source_url") or ""} for r in rows]}
 
 
 def price_cache(args, faults):
@@ -79,7 +82,7 @@ def price_cache(args, faults):
 
 def zap_compare(args, faults):
     _down(faults, "zap")
-    rows = [o for o in db.offers_for(args.get("model_id"), ["zap.co.il"]) if o["origin"] == "fixture"]
+    rows = [o for o in db.offers_for(args.get("model_id"), ["zap.co.il"]) if o["origin"] in ("fixture", "catalog")]
     return {"source": "zap.co.il (fixture)", "retrieved_at": now_iso(), "results": [_offer_row(o) for o in rows]}
 
 

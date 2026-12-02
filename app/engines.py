@@ -8,6 +8,7 @@ Every engine returns (result_dict, metrics) and reports each tool call through c
 """
 import glob
 import json
+import re
 import os
 import pathlib
 import shutil
@@ -180,6 +181,18 @@ def run_api(agent, mission, ctx):
             if _fallback_ok and "fallback" in str(e).lower():
                 _fallback_ok = False
                 continue
+            if "not accessible to our user agent" in str(e):
+                # a site on the allowlist blocks Anthropic's crawler: respect it, drop it for this process, retry
+                m = re.search(r"user agent: \[([^\]]*)\]", str(e))
+                blocked = [d.strip(" '\"") for d in (m.group(1).split(",") if m else []) if d.strip(" '\"")]
+                kind = tools.WEB_KIND.get(agent)
+                if blocked and kind:
+                    for d in blocked:
+                        for lst in tools.WEB_SOURCES.values():
+                            if d in lst:
+                                lst.remove(d)
+                    ctx.emit("source.blocked", detail=f"{', '.join(blocked)} blocks Anthropic's crawler - removed from the web allowlist, retrying")
+                    continue
             raise
         tin += resp.usage.input_tokens
         tout += resp.usage.output_tokens

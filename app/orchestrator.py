@@ -146,7 +146,7 @@ def _call_agent(run, agent, mission, stage, round_no=0):
             else:
                 rec["flags"].append({"action": action, **kw})
 
-    faults = dict(run.req.get("faults") or {}, _engine=engine)     # tools use _engine to keep Demo-learned data apart
+    faults = dict(run.req.get("faults") or {}, _engine=engine, _catalog=run.req.get("catalog") or "sample")     # tools use _engine to keep Demo-learned data apart
     ctx = engines.Ctx(agent, faults, LIMITS[agent], on_event)
     exc = None
     try:
@@ -348,7 +348,7 @@ def learn(run, results):
     n_off = 0
     for d in (results.get("deal-hunter") or {}).get("options") or []:
         for o in [d.get("best_offer")] + (d.get("other_offers") or []):
-            if not o or o.get("evidence") == "cache" or not isinstance(o.get("price"), (int, float)):
+            if not o or o.get("evidence") in ("cache", "snapshot") or not isinstance(o.get("price"), (int, float)):
                 continue
             row = {**o, "origin": "demo" if run.req.get("engine") == "demo" else ("web" if o.get("evidence") == "web" else "run")}
             if db.add_offer(d["model_id"], row):
@@ -386,6 +386,8 @@ def red_flags(picks, reviews, deals):
             flags.append(f"{name}: parallel import - warranty via the importer, not the official one.")
         if o.get("evidence") == "web":
             flags.append(f"{name}: price from the web fallback (listed on the site, not confirmed).")
+        if o.get("evidence") == "snapshot":
+            flags.append(f"{name}: price is a dated catalog snapshot (lowest on Zap at build time) - shipping and stock not verified.")
         if o.get("evidence") == "cache":
             flags.append(f"{name}: price from the 6h cache - re-check before buying.")
     return flags
@@ -404,6 +406,13 @@ def _assemble(run, results, rounds, stop_note=None):
     for p in picks:
         d = dmap.get(p.get("model_id")) or {}
         p["all_offers"] = ([d["best_offer"]] if d.get("best_offer") else []) + (d.get("other_offers") or [])
+        o = p.setdefault("offer", {})
+        src = next((x for x in p["all_offers"] if x.get("site") == o.get("site")
+                    and isinstance(x.get("landed_total"), (int, float)) and abs(x["landed_total"] - (o.get("landed_total") or -9)) <= 1), None)
+        if src:   # facts about the offer come from the deal hunter's evidence, not from the recommender's copy
+            for k in ("evidence", "importer", "warranty", "delivery_days", "url", "seller", "in_stock", "shipping"):
+                if src.get(k) not in (None, "") and o.get(k) in (None, "", "unknown"):
+                    o[k] = src[k]
         srcs = [smap.get(p.get("model_id")) or {}] + p["all_offers"]
         img = next((x for x in srcs if str(x.get("image_url") or "").startswith("https://")), None)
         p["image_url"] = img.get("image_url") if img else None          # only URLs an agent actually saw on a page
@@ -454,11 +463,12 @@ def _finish(run, final, summary, results=None):
     m = run.metrics
     final["tool_calls_est"] = m["tool_calls"]
     final["subagent_calls"] = run.subagent_calls
-    known = m["tokens_known"] and run.subagent_calls
-    final["tokens"] = (m["input_tokens"] + m["output_tokens"]) if known else None
-    final["cost_usd"] = m["cost_usd"] if known else None
-    final["cost_without_cache_usd"] = m["cost_without_cache_usd"] if known else None
-    final["cache_read_tokens"] = m["cache_read_tokens"] if known else None
+    any_cost = run.subagent_calls and (m["cost_usd"] or m["input_tokens"])
+    final["tokens"] = (m["input_tokens"] + m["output_tokens"]) if any_cost else None
+    final["cost_usd"] = m["cost_usd"] if any_cost else None
+    final["cost_without_cache_usd"] = m["cost_without_cache_usd"] if any_cost else None
+    final["cache_read_tokens"] = m["cache_read_tokens"] if any_cost else None
+    final["cost_incomplete"] = bool(any_cost and not m["tokens_known"])   # an agent failed before reporting usage
     run.final = final
     run.status = final["status"]
     _write(run, "final.json", final)

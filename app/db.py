@@ -36,7 +36,7 @@ def conn():
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS brands (name TEXT PRIMARY KEY, tier TEXT, il_service TEXT);
 CREATE TABLE IF NOT EXISTS models (id TEXT PRIMARY KEY, category TEXT, brand TEXT, model TEXT, aliases TEXT, specs TEXT,
-    origin TEXT DEFAULT 'fixture', source_url TEXT, updated_at TEXT);
+    origin TEXT DEFAULT 'fixture', source_url TEXT, updated_at TEXT, image_url TEXT, image_source TEXT);
 CREATE TABLE IF NOT EXISTS offers (id INTEGER PRIMARY KEY AUTOINCREMENT, model_id TEXT, site TEXT, seller TEXT, price REAL,
     shipping REAL, in_stock INTEGER, delivery_days INTEGER, warranty TEXT, importer TEXT, url TEXT, remarks TEXT,
     origin TEXT DEFAULT 'fixture', retrieved_at TEXT, expires_at REAL);
@@ -54,8 +54,13 @@ def init(reset=False):
             DB_PATH.unlink()
         c = conn()
         c.executescript(SCHEMA)
+        cols = [r[1] for r in c.execute("PRAGMA table_info(models)")]
+        for col in ("image_url", "image_source"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE models ADD COLUMN {col} TEXT")
         if c.execute("SELECT COUNT(*) FROM models").fetchone()[0] == 0:
             _seed(c)
+        _seed_real(c)
         c.commit()
         c.close()
 
@@ -67,9 +72,9 @@ def _seed(c):
     for b in cat["brands"]:
         c.execute("INSERT OR REPLACE INTO brands VALUES (?,?,?)", (b["name"], b["tier"], b["il_service"]))
     for m in cat["models"]:
-        c.execute("INSERT OR REPLACE INTO models VALUES (?,?,?,?,?,?,?,?,?)",
+        c.execute("INSERT OR REPLACE INTO models VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                   (m["id"], m["category"], m["brand"], m["model"], json.dumps(m["aliases"]), json.dumps(m["specs"]),
-                   "fixture", None, ts))
+                   "fixture", None, ts, None, None))
     for o in json.loads((FIX / "offers.json").read_text(encoding="utf-8"))["offers"]:
         c.execute("INSERT INTO offers (model_id, site, seller, price, shipping, in_stock, delivery_days, warranty, importer, url,"
                   " remarks, origin, retrieved_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -78,6 +83,58 @@ def _seed(c):
     for r in json.loads((FIX / "reviews.json").read_text(encoding="utf-8"))["reviews"]:
         c.execute("INSERT OR REPLACE INTO reviews VALUES (?,?,?,?,?,?,?,?,?,?)",
                   (r["model_id"], r["avg"], r["count"], r["reliability"], r["notes"], r["source"], None, "fixture", ts, far))
+
+
+# Editorial brand tiers for the real snapshot (architect's judgement, same scale as the sample catalog).
+REAL_TIERS = {"apple": "premium", "miele": "premium", "razer": "premium", "bosch": "premium-mainstream", "siemens": "premium-mainstream",
+              "samsung": "mainstream", "lg": "mainstream", "lenovo": "mainstream", "dell": "mainstream", "hp": "mainstream",
+              "msi": "mainstream", "electrolux": "mainstream", "aeg": "premium-mainstream", "gigabyte": "mainstream",
+              "asus": "budget-mainstream", "acer": "budget-mainstream", "haier": "budget-mainstream", "hisense": "budget-mainstream",
+              "whirlpool": "mainstream", "gorenje": "mainstream", "sharp": "budget-mainstream", "beko": "budget", "candy": "budget",
+              "midea": "budget", "tornado": "budget"}
+
+
+def _seed_real(c):
+    """Load fixtures/catalog_real.json (if built) as origin='catalog'. Re-run safe: replaces previous snapshot rows."""
+    f = FIX / "catalog_real.json"
+    if not f.exists():
+        return
+    snap = json.loads(f.read_text(encoding="utf-8"))
+    c.execute("DELETE FROM models WHERE origin='catalog'")
+    c.execute("DELETE FROM offers WHERE origin='catalog'")
+    c.execute("DELETE FROM reviews WHERE origin='catalog'")
+    far = time.time() + 10 * 365 * 86400
+    for m in snap.get("models", []):
+        mid, brand = m["model_id"], str(m.get("brand") or "").strip()
+        c.execute("INSERT OR IGNORE INTO brands VALUES (?,?,?)", (brand, REAL_TIERS.get(brand.lower(), "unknown"), "not assessed"))
+        c.execute("INSERT OR REPLACE INTO models VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  (mid, m.get("category"), brand, m.get("model"), json.dumps([x for x in [m.get("model_code")] if x]),
+                   json.dumps(m.get("specs") or {}), "catalog", m.get("zap_url") or m.get("maker_url"), m.get("retrieved_at"),
+                   m.get("image_url"), m.get("image_source")))
+        if isinstance(m.get("zap_min_price_ils"), (int, float)):
+            stores = m.get("zap_stores")
+            c.execute("INSERT INTO offers (model_id, site, seller, price, shipping, in_stock, delivery_days, warranty, importer, url,"
+                      " remarks, origin, retrieved_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (mid, "zap.co.il", f"lowest of {stores} stores on Zap" if stores else "lowest on Zap", m["zap_min_price_ils"],
+                       None, 1, None, "not stated", "unknown", m.get("zap_url"),
+                       f"price snapshot {str(m.get('retrieved_at'))[:10]} - shipping and stock not verified", "catalog",
+                       m.get("retrieved_at"), far))
+        if isinstance(m.get("zap_rating"), (int, float)):
+            c.execute("INSERT OR REPLACE INTO reviews VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (mid, m["zap_rating"], m.get("zap_reviews"), "unknown", "rating snapshot from Zap (no reliability data)",
+                       "zap.co.il (snapshot)", m.get("zap_url"), "catalog", m.get("retrieved_at"), far))
+
+
+def real_info():
+    f = FIX / "catalog_real.json"
+    if not f.exists():
+        return None
+    snap = json.loads(f.read_text(encoding="utf-8"))
+    ms = snap.get("models", [])
+    cats = {}
+    for m in ms:
+        cats[m.get("category")] = cats.get(m.get("category"), 0) + 1
+    return {"built_at": snap.get("built_at"), "models": len(ms), "with_photo": sum(1 for m in ms if m.get("image_url")), "categories": cats}
 
 
 def bump(name, n=1):
@@ -96,11 +153,15 @@ def brands():
     return out
 
 
-def find_models(category=None, query=None):
+def find_models(category=None, query=None, dataset=None):
     c = conn()
     rows = [dict(r) for r in c.execute("SELECT * FROM models" + (" WHERE category = ?" if category else ""),
                                        (category,) if category else ())]
     c.close()
+    if dataset == "real":
+        rows = [r for r in rows if r["origin"] == "catalog"]
+    elif dataset == "sample":
+        rows = [r for r in rows if r["origin"] != "catalog"]
     for r in rows:
         r["aliases"] = json.loads(r["aliases"] or "[]")
         r["specs"] = json.loads(r["specs"] or "{}")
@@ -135,9 +196,9 @@ def reviews_for(model_id):
 def upsert_model(m, source_url=None):
     with _lock:
         c = conn()
-        c.execute("INSERT OR IGNORE INTO models VALUES (?,?,?,?,?,?,?,?,?)",
+        c.execute("INSERT OR IGNORE INTO models VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                   (m["model_id"], m.get("category"), m.get("brand"), m.get("model"), json.dumps(m.get("aliases") or []),
-                   json.dumps(m.get("specs") or {}), "web", source_url, now_iso()))
+                   json.dumps(m.get("specs") or {}), "web", source_url, now_iso(), m.get("image_url"), m.get("image_source")))
         c.commit()
         c.close()
 

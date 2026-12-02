@@ -28,6 +28,7 @@ App.show = v => {
   document.querySelectorAll(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
   if (v === "arch") window.Arch && Arch.render();
   if (v === "inspect") window.Insp && Insp.open();
+  if (v === "store") openStore();
   if (v === "runs") loadRuns();
 };
 
@@ -66,6 +67,7 @@ App.evText = e => {
     case "loop.max_turns": return `⚠ ${esc(e.detail)}`;
     case "tool.limit": return `⚠ ${esc(e.detail)}`;
     case "fx.loaded": return "Exchange rates: " + esc(e.detail);
+    case "source.blocked": return "\u26D4 " + esc(e.detail);
     case "fallback.open": return `↪ Tier 2: ${esc(e.detail)}`;
     case "fault.injected": return `26A1 fault injected: ${esc(e.detail)}`;
     case "exception": return `✖ exception: ${esc(e.detail)}`;
@@ -94,7 +96,8 @@ App.evText = e => {
 /* ---------------- init */
 async function init() {
   const r = await (await fetch("/api/status?refresh=1")).json();
-  App.state.engines = r.engines; App.state.presets = r.presets;
+  App.state.engines = r.engines; App.state.presets = r.presets; App.state.real = r.real_catalog;
+  App.seg("catSeg", v => { setCatalog(v); formChanged(); });
   document.querySelectorAll("#engSeg button").forEach(b => {
     const e = r.engines[b.dataset.v]; b.disabled = !(e && e.available); b.title = e ? e.note : "";
   });
@@ -106,10 +109,11 @@ async function init() {
 function pickPreset(i) {
   const p = App.state.presets[i]; App.state.preset = p.id;
   const n = p.need;
-  const known = ["laptop", "dishwasher", "air fryer"].includes(n.category);
+  const known = ["laptop", "dishwasher", "refrigerator", "air fryer"].includes(n.category);
   $("category").value = known ? n.category : "other"; $("category_other").value = known ? "" : n.category;
   $("query").value = n.query || ""; $("must_haves").value = n.must_haves_text || ""; $("brands").value = n.brands || "";
   $("priority").value = n.priority || "balanced"; $("budget").value = p.budget || ""; $("currency").value = "ILS";
+  setCatalog(p.catalog || "sample");
   const d = p.faults.down || [];
   ["zap", "retailers", "reviews", "web", "cache"].forEach(k => $("f_" + k).checked = d.includes(k));
   $("f_wrong_budget").checked = !!p.faults.wrong_budget;
@@ -117,14 +121,23 @@ function pickPreset(i) {
   formChanged();
 }
 
-const MH_HINT = {laptop: "keys: ram_gb, storage_gb, screen_in, weight_kg, battery_h", dishwasher: "keys: width_cm, place_settings, noise_db, energy_class",
+function setCatalog(v) {
+  App.state.catalog = v;
+  $("catSeg").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  const r = App.state.real;
+  $("catSeg").querySelector('[data-v="real"]').disabled = !r;
+  $("catNote").textContent = v === "real" ? (r ? `Real models seen on Zap/manufacturer pages on ${r.built_at}: ${r.models} models, ${r.with_photo} with photos. Prices are a dated snapshot.` : "")
+                                          : "Fictional models (-F#) for free, repeatable tests. Photos are illustrations.";
+}
+const MH_HINT = {laptop: "keys: ram_gb, storage_gb, screen_in, weight_kg, battery_h, refresh_hz", dishwasher: "keys: width_cm, place_settings, noise_db, energy_class",
+                 refrigerator: "keys: capacity_l, width_cm, height_cm, energy_class, no_frost",
                  "air fryer": "no catalog yet - a live engine discovers models on the web"};
 function formFields() {
   const cat = $("category").value === "other" ? $("category_other").value.trim() : $("category").value;
   return {
     need: {category: cat, query: $("query").value.trim(), must_haves_text: $("must_haves").value.trim(), brands: $("brands").value.trim(),
            priority: $("priority").value, notes: ""},
-    budget: parseFloat($("budget").value) || 0, currency: $("currency").value.trim() || "ILS",
+    budget: parseFloat($("budget").value) || 0, currency: $("currency").value.trim() || "ILS", catalog: App.state.catalog || "sample",
     faults: {down: ["zap", "retailers", "reviews", "web", "cache"].filter(k => $("f_" + k).checked), wrong_budget: $("f_wrong_budget").checked},
   };
 }
@@ -189,7 +202,10 @@ async function poll(since) {
   if (evs.length) App.listeners.forEach(fn => fn(evs, App.current, "live"));
   renderKpis(App.current); renderCards(App.current);
   if (s.final) {
-    renderPlan(s.final, $("planBox"));
+    renderCompact(s.final, $("planBox"));
+    renderPlan(s.final, $("storeBox"));
+    App.storeRun = s.id;
+    if (s.final.status !== "needs_input") setTimeout(() => App.show("store"), 600);
     $("runBtn").disabled = false; $("runBtn").textContent = "Run mission";
     refreshRunsList();
     return;
@@ -275,10 +291,10 @@ function renderPlan(f, box) {
     const offers = (p.all_offers || []).filter(x => typeof x.landed_total === "number");
     const max = Math.max(...offers.map(x => x.landed_total), 1);
     const media = p.image_url
-      ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')"><span class="imgsrc">photo: ${esc(p.image_source || "retailer")}</span>`
+      ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('photo');this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')"><span class="imgsrc">photo: ${esc(p.image_source || "retailer")}</span>`
       : `${illus(need.category, p.brand)}<span class="imgsrc">illustration (no photo in source)</span>`;
     const rel = p.reliability === "poor" ? "bad" : p.reliability === "good" ? "good" : "warn";
-    return `<div class="pcard ${top ? "top" : ""}"><div class="media">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}</div>
+    return `<div class="pcard ${top ? "top" : ""}"><div class="media ${p.image_url ? "photo" : ""}">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}</div>
       <div class="body"><div class="brand">${esc(p.brand)}</div><h3>${esc(p.model)}</h3>
         <div class="price"><b>${fmt(o.landed_total)}</b><span>${cur} landed${o.shipping ? ` (incl. ${fmt(o.shipping)} shipping)` : ""}</span></div>
         <div>${stars(p.rating)}${r.reviews_count ? ` <span class="muted" style="font-size:12px">(${r.reviews_count} reviews)</span>` : ""}</div>
@@ -307,12 +323,40 @@ function renderPlan(f, box) {
   box.innerHTML = h;
 }
 
+/* ---------------- storefront page / window */
+function renderCompact(f, box) {
+  const p = (f.picks || [])[0];
+  box.innerHTML = f.status === "needs_input"
+    ? `<div class="opt" style="border-color:var(--warn)"><h3>❓ Needs input</h3><p>${esc(f.question)}</p></div>`
+    : `<div class="opt" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px">
+        <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.1em">${p ? "Recommended" : "No recommendation"}</div>
+        <h3 style="margin:4px 0">${p ? esc(p.brand + " " + p.model) + " · " + fmt((p.offer || {}).landed_total) + " ILS at " + esc((p.offer || {}).site) : esc((f.summary || [])[1] || "")}</h3>
+        <div class="muted" style="font-size:12.5px">${(f.picks || []).length} pick(s) · validator ${f.check_report === "pass" ? "PASS" : "FAIL"} · ${(f.red_flags || []).length} red flag(s)</div></div>
+        <button class="btn primary" onclick="App.show('store')">Open storefront</button>
+        <button class="btn" onclick="App.openStoreWindow()">New window ↗</button></div>`;
+}
+App.openStoreWindow = id => {
+  const run = id || App.storeRun || $("storeSel").value;
+  if (run) window.open(`/?view=store&run=${encodeURIComponent(run)}&solo=1`, "shopiq-store-" + run, "width=1440,height=920");
+};
+async function openStore(id) {
+  await refreshRunsList();
+  const run = id || App.storeRun || $("storeSel").value;
+  if (!run) return;
+  $("storeSel").value = run;
+  App.storeRun = run;
+  const s = (App.current && App.current.id === run && App.current.final) ? App.current : await App.fetchRun(run);
+  if (s.final) renderPlan(s.final, $("storeBox"));
+}
+$("storeSel").onchange = () => openStore($("storeSel").value);
+$("storeWin").onclick = () => App.openStoreWindow();
+
 /* ---------------- runs */
 App.fetchRun = async id => (await fetch(`/api/runs/${id}`)).json();
 async function refreshRunsList() {
   App.state.runs = await (await fetch("/api/runs")).json();
   const opts = App.state.runs.map(r => `<option value="${r.id}">${r.id} · ${esc(r.preset || "custom")} · ${r.architecture === "solo" ? "single" : "orchestrator"} · ${esc(r.engine)} · ${esc(r.status)}</option>`).join("");
-  ["replaySel", "inspSel"].forEach(id => { const s = $(id), v = s.value; s.innerHTML = opts || '<option value="">no runs yet</option>'; if (v) s.value = v; });
+  ["replaySel", "inspSel", "storeSel"].forEach(id => { const s = $(id), v = s.value; s.innerHTML = opts || '<option value="">no runs yet</option>'; if (v) s.value = v; });
   if (App.current && App.current.id) { $("replaySel").value = App.current.id; $("inspSel").value = App.current.id; }
 }
 App.refreshRunsList = refreshRunsList;
@@ -332,4 +376,8 @@ async function loadRuns() {
   $("runsBox").querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { $("inspSel").value = tr.dataset.id; App.show("inspect"); });
 }
 
-init();
+init().then(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("solo")) document.body.classList.add("solo");
+  if (q.get("view") === "store" && q.get("run")) { App.storeRun = q.get("run"); App.show("store"); }
+});

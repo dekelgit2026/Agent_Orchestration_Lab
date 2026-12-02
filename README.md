@@ -27,6 +27,15 @@ The deal hunter checks `price_cache` first: measured live, a repeat search used 
 (about 37% cheaper and 40% faster for that agent). Demo-learned (simulated) rows are kept apart from live ones.
 Prompt caching is on for every Claude API call; each run shows cost with and without the cache.
 
+## Two catalogs (switch in Mission Control)
+- **Sample (synthetic):** fictional models (-F#) for free, repeatable tests (cases 1-10). Photos are labelled illustrations.
+- **Real snapshot:** `fixtures/catalog_real.json` - 22 real models (laptops incl. gaming, dishwashers, refrigerators) seen on
+  public Zap model pages on the build date, each with a verified real photo (the page's own share image, hotlinked, not stored),
+  lowest Zap price, store count and Zap rating where shown. Prices are a **dated snapshot**, flagged as such in every result.
+  Specs are partial: unseen specs are omitted, never guessed (and an unknown spec fails a must-have). Cases R1-R3.
+- Rebuild/extend: `python tools/build_catalog.py laptop dishwasher refrigerator` (robots.txt respected; Zap search page never
+  used; ~$0.25-1.30 per category; merges, never wipes). The DB reloads the snapshot on the next server start.
+
 ## Sources
 - Tier 1 (lab): local catalog/offers/reviews (SYNTHETIC fixtures with real Israeli shop names).
 - Tier 2 (only after Tier 1 fails, enforced in code): web search on zap.co.il, wallashops.co.il, ksp.co.il,
