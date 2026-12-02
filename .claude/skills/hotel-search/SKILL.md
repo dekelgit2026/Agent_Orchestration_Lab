@@ -17,3 +17,10 @@ Loop
 6. If two sources disagree on price for the same hotel, keep both and flag it.
 7. Rank by price fit, then rating, then free cancellation. A hotel with NO rating ranks below every rated hotel within budget (red flag). Return top 3-5, each with a one-line "why". Stop.
 Airbnb and Booking.com are never searched (terms prohibit automated access); the orchestrator offers Airbnb as a manual link.
+
+## V2 search loop (lean and wide)
+1. Write the source plan (first actions_taken line). 2. Search the planned sources (connectors first).
+3. Apply the hard constraints; record every rejection with its reason (and total when it is a price rejection).
+4. Cross-check the top candidate on a second source when the budget allows; keep both prices if they differ.
+5. Stop at 1-3 qualifying options with the top cross-checked, or when a web budget is spent; say which.
+Wide mode: Mission.web lists your own budget, max sources and the approved domains - use nothing else.

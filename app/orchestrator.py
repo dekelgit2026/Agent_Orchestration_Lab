@@ -75,7 +75,11 @@ class Run:
         self.t0 = time.time()
         self.subagent_calls = 0
         self.metrics = {"tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "tokens_known": True}
-        self.limits = dict(RUN_LIMITS, **(req.get("limits") or {}))
+        self.web_mode = str(req.get("web_mode") or tools.WEB_MODE_DEFAULT).lower()
+        if self.web_mode not in ("lean", "wide"):
+            self.web_mode = "lean"
+        base = dict(RUN_LIMITS, **(tools.WIDE_RUN if self.web_mode == "wide" else {}))
+        self.limits = dict(base, **(req.get("limits") or {}))
         self.web_budget = {"search": self.limits["web_search"], "fetch": self.limits["web_fetch"]}
         self.budget_hit = None
         self.coverage = {}
@@ -148,10 +152,15 @@ def _call_agent(run, engine, agent, mission, round_no):
             else:
                 rec["flags"].append({"action": action, **kw})
 
-    web_open = bool(run.web_open_for.get(agent))
+    wide = run.web_mode == "wide" and agent in tools.WIDE_BUDGET
+    web_open = bool(run.web_open_for.get(agent)) or wide
+    agent_web = {k: tools.WIDE_BUDGET[agent][k] for k in ("search", "fetch")} if wide else None
     tool_left = max(1, run.limits["tool_calls"] - run.metrics["tool_calls"])
-    ctx = engines.Ctx(agent, run.req.get("faults"), min(LIMITS[agent], tool_left), on_event, web_open=web_open,
-                      web_budget=run.web_budget, cost_left=round(run.limits["cost_usd"] - run.metrics["cost_usd"], 4))
+    limit = min(LIMITS[agent] + (sum(agent_web.values()) if agent_web else 0), tool_left)
+    ctx = engines.Ctx(agent, run.req.get("faults"), limit, on_event, web_open=web_open,
+                      web_budget=run.web_budget, cost_left=round(run.limits["cost_usd"] - run.metrics["cost_usd"], 4),
+                      agent_web=agent_web, web_only=bool(run.web_open_for.get(agent)), mode=run.web_mode,
+                      city=(run.req["trip"].get("destination") if run.web_mode == "wide" else None))
     exc = None
     try:
         res, met = engines.run_agent(engine, agent, mission, ctx)
@@ -535,7 +544,10 @@ def apply_defaults(run):
     notes = str(prefs.get("notes") or "")
     reason = None
     cov = getattr(run, "coverage", {}) or {}
-    if cov and not cov.get("activities") and prefs.get("include_activities") is not False:
+    wide_live = getattr(run, "web_mode", "lean") == "wide" and run.req.get("engine", "demo") != "demo"
+    if cov and not cov.get("activities") and wide_live and prefs.get("include_activities") is not False:
+        run.web_open_for["activity-planner"] = True           # wide mode: no fixture sources -> web sources only
+    elif cov and not cov.get("activities") and prefs.get("include_activities") is not False:
         reason = f"no activity sources for {(run.req['trip'].get('destination_place') or {}).get('city', 'this city')} in this lab (code coverage check)"
     elif prefs.get("include_activities") is False:
         reason = "traveler switched activities off"
@@ -587,7 +599,12 @@ def mission_for(run, agent, budget, retry_reason=None):
             f"Report prices in original_price (amount, currency, per person / night / stay); never convert or total them. "
             f"Prices you see for OTHER dates cannot be options (dates are hard), but put them in reference_prices with the dates - "
             f"the traveler can shift dates.")}
-    return {"run_id": run.id, "agent": agent, "trip": m_trip, "research": research,
+    wide = None
+    if getattr(run, "web_mode", "lean") == "wide" and agent in tools.WIDE_BUDGET:
+        b = tools.WIDE_BUDGET[agent]
+        wide = {"mode": "wide", "web_searches": b["search"], "page_fetches": b["fetch"], "max_sources": b["sources"],
+                "approved_domains": tools.web_sources(tools.WIDE_KIND[agent], "wide", m_trip.get("destination"))}
+    return {"run_id": run.id, "agent": agent, "trip": m_trip, "research": research, "web": wide,
             "budget": {"amount": budget, "note": f"{int(split.get(agent, 1) * 100)}% default split of {r['budget']} {r['trip']['currency']}"
                        if not retry_reason else "adjusted by orchestrator"},
             "preferences": r.get("preferences", {}),
@@ -597,7 +614,8 @@ def mission_for(run, agent, budget, retry_reason=None):
 
 def orchestrate(run):
     req, engine = run.req, run.req.get("engine", "demo")
-    run.emit("orchestrator", "start", architecture=req.get("architecture"), engine=engine)
+    run.emit("orchestrator", "start", architecture=req.get("architecture"), engine=engine, web_mode=run.web_mode,
+             limits=run.limits)
     missing, problems = intake(req)
     if missing or problems:
         q = ("Before I search anything I need: " + ", ".join(missing) if missing else "") + \
@@ -879,7 +897,12 @@ def area_followup(run, hotel):
     m = mission_for(run, "area-guide", 0)
     m["budget"] = {"amount": 0, "note": "no spend - information only"}
     m["hotel"] = {k: hotel.get(k) for k in ("name", "area", "source", "source_url")}
-    res = _call_agent(run, run.req.get("engine", "demo"), "area-guide", m, "followup")
+    try:
+        res = _call_agent(run, run.req.get("engine", "demo"), "area-guide", m, "followup")
+    except BudgetStop as e:                      # optional step: a run limit skips it, it never breaks the plan
+        run.budget_hit = run.budget_hit or str(e)
+        run.emit("orchestrator", "limit.budget", detail=f"area-guide skipped: run limit reached ({e})")
+        return None
     return ((res.get("options") or [None])[0]) if res.get("status") in ("success", "partial") else None
 
 
@@ -937,7 +960,9 @@ def _assemble(run, results, rounds, budgets):
         why = "no flight + hotel for YOUR dates - prices were seen for nearby dates (listed below)"
     final = {"status": status, "status_reason": why, "reference_prices": final_refs, "decision": {"label": label, "combination": cv},
              "combinations": combos or [], "places": run.places, "coverage": run.coverage, "limits": run.limits,
-             "budget_hit": run.budget_hit, "web_budget_left": dict(run.web_budget),
+             "budget_hit": run.budget_hit, "web_budget_left": dict(run.web_budget), "web_mode": run.web_mode,
+             "cost_label": ("API-equivalent estimate; on the login engine it is a size indicator, not a bill"
+                            if run.req.get("engine") == "claude-code" else None),
              "cost_estimate": COST_ESTIMATE.get(run.req.get("engine", "demo")),
              "flight": f, "hotel": h, "activities": acts,
              "total_cost": float(total) if total else None, "budget": run.req["budget"],

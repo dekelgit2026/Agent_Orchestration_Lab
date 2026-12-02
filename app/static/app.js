@@ -41,6 +41,7 @@ function seg(id, cb) {
 App.seg = seg;
 seg("archSeg", v => { App.state.arch = v; idleCards(); });
 seg("engSeg", v => { App.state.engine = v; engineNote(); });
+seg("webSeg", v => { App.state.webMode = v; });
 
 function engineNote() {
   const e = App.state.engines[App.state.engine] || {};
@@ -178,7 +179,7 @@ function setCard(id, status, meta, running) {
 $("runBtn").onclick = async () => {
   const f = formFields();
   const body = {preset: JSON.stringify(f) === App.state.presetSig ? App.state.preset : "custom",
-                architecture: App.state.arch, engine: App.state.engine, ...f};
+                architecture: App.state.arch, engine: App.state.engine, web_mode: App.state.webMode || "lean", ...f};
   $("runBtn").disabled = true; $("runBtn").textContent = "Running...";
   const r = await fetch("/api/runs", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const j = await r.json();

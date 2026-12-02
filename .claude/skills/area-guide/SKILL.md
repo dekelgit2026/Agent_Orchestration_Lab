@@ -12,3 +12,10 @@ Loop
 3. Keep 5-8 places. Order by the trip's purpose (business: transit, work, pharmacy, groceries; leisure: sights, food).
 4. One line per place: why it matters for this traveler. Walking minutes only as given by the source.
 5. Add any safety/noise note the source gives. Stop.
+
+## V2 search loop (lean and wide)
+1. Write the source plan (first actions_taken line). 2. Search the planned sources (connectors first).
+3. Apply the hard constraints; record every rejection with its reason (and total when it is a price rejection).
+4. Cross-check the top candidate on a second source when the budget allows; keep both prices if they differ.
+5. Stop at 1-3 qualifying options with the top cross-checked, or when a web budget is spent; say which.
+Wide mode: Mission.web lists your own budget, max sources and the approved domains - use nothing else.

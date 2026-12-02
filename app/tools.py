@@ -7,6 +7,7 @@ Fault injection (set per run from the UI):
 """
 import json
 import math
+import os
 import pathlib
 from datetime import date, datetime, timezone
 
@@ -134,6 +135,57 @@ WEB_SOURCES = {
 # Not searched by agents: their terms prohibit automated access / scraping (verify before changing).
 # Airbnb is offered only as a manual link the traveler opens themselves.
 BLOCKED_SOURCES = ["booking.com", "airbnb.com"]
+
+# ---------------------------------------------------------------- V2 web modes (ONE place for all wide-mode numbers)
+# lean = the class default (unchanged): web only on evidence (not covered / nothing fits / connectors down), shared budget.
+# wide = richer search: every specialist gets its own web budget from the first call, with a run-level ceiling.
+WEB_MODE_DEFAULT = os.environ.get("TRAVEL_WEB_MODE", "lean").strip().lower()
+WIDE_BUDGET = {   # per agent call: web searches, page fetches, max distinct sources
+    "flight-searcher": {"search": 4, "fetch": 4, "sources": 3},
+    "hotel-searcher": {"search": 4, "fetch": 4, "sources": 3},
+    "activity-planner": {"search": 5, "fetch": 5, "sources": 5},
+    "area-guide": {"search": 2, "fetch": 2, "sources": 2},
+}
+WIDE_RUN = {"web_search": 16, "web_fetch": 16, "tool_calls": 80, "wall_s": 420}   # run-level ceiling in wide mode
+FETCH_TOKENS = 3000                                                               # page text cap per fetch (both modes)
+# Hotel sites whose terms for automated assistants were NOT verified: OFF unless listed in TRAVEL_HOTEL_OPT_IN
+# (comma-separated, e.g. "agoda.com"). Check each site's terms of use before enabling it.
+HOTEL_OPT_IN_CANDIDATES = ["booking.com", "agoda.com"]
+HOTEL_OPT_IN = [d.strip() for d in os.environ.get("TRAVEL_HOTEL_OPT_IN", "").split(",") if d.strip() in HOTEL_OPT_IN_CANDIDATES]
+WEB_SOURCES_WIDE = {
+    "flights": ["google.com", "kayak.com", "skyscanner.net", "skyscanner.com", "momondo.com", "kiwi.com", "expedia.com",
+                "elal.com", "aegeanair.com", "wizzair.com", "ryanair.com", "israir.co.il", "arkia.com", "kishrey-teufa.co.il"],
+    "hotels": ["expedia.com", "hotels.com", "tripadvisor.com", "kayak.com", "trivago.com", "google.com"],
+    "activities": ["tripadvisor.com", "getyourguide.com", "google.com"],      # + the destination's official tourism sites
+    "places": ["google.com", "openstreetmap.org", "wikivoyage.org", "tripadvisor.com", "timeout.com", "lonelyplanet.com"],
+}
+# Official tourism / municipality sites per metro code (the agent may pick among them; unknown city -> tripadvisor etc. only)
+TOURISM = {"ATH": ["thisisathens.org", "visitgreece.gr", "cityofathens.gr"], "ROM": ["turismoroma.it", "italia.it", "comune.roma.it"],
+           "PAR": ["parisjetaime.com"], "LON": ["visitlondon.com"], "BCN": ["barcelonaturisme.com"], "AMS": ["iamsterdam.com"],
+           "BER": ["visitberlin.de"], "PRG": ["prague.eu"], "VIE": ["vienna.info"], "LIS": ["visitlisboa.com"],
+           "MAD": ["esmadrid.com"], "BUD": ["budapestinfo.hu"], "LCA": ["visitcyprus.com"], "IST": ["goturkiye.com"]}
+WIDE_KIND = {"flight-searcher": "flights", "hotel-searcher": "hotels", "activity-planner": "activities", "area-guide": "places"}
+
+
+def web_sources(kind, mode="lean", city=None):
+    """The approved domains for a kind of search in a mode. Blocked sources are never returned."""
+    if mode == "wide":
+        doms = list(WEB_SOURCES_WIDE.get(kind, []))
+        if kind == "hotels":
+            doms += HOTEL_OPT_IN
+        if kind == "activities" and city:
+            doms += TOURISM.get(str(city).upper(), [])
+    else:
+        doms = list(WEB_SOURCES.get(kind, []))
+    blocked = [b for b in BLOCKED_SOURCES + HOTEL_OPT_IN_CANDIDATES if b not in HOTEL_OPT_IN]
+    return [d for d in dict.fromkeys(doms) if d not in blocked]
+
+
+def domain_allowed(kind, url_or_domain, mode="lean", city=None):
+    """True only for a domain (or subdomain) on the approved list for this kind and mode."""
+    s = str(url_or_domain or "").lower()
+    host = s.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+    return any(host == d or host.endswith("." + d) for d in web_sources(kind, mode, city))
 CONNECTOR_TOOLS = {"flight-searcher": ["expedia_search_flights", "edreams_search_flights"],
                    "hotel-searcher": ["expedia_search_hotels", "edreams_search_hotels"],
                    "area-guide": ["search_nearby"]}
@@ -273,12 +325,11 @@ def anthropic_tool_defs(agent):
             for n in client_tools(agent)]
 
 
-def anthropic_web_tools(agent, searches=2, fetches=2, model=""):
-    """Real server-side web tools, restricted to the approved domains. V2: the budget is the RUN's remaining web budget
-    (shared by all agents); Haiku uses the basic tool versions (dynamic filtering needs Sonnet/Opus)."""
-    kind = WEB_KIND.get(agent)
-    doms = WEB_SOURCES[kind] if kind else sorted(set(WEB_SOURCES["flights"] + WEB_SOURCES["hotels"]))
-    doms = [d for d in doms if d not in BLOCKED_SOURCES]
+def anthropic_web_tools(agent, searches=2, fetches=2, model="", mode="lean", city=None):
+    """Real server-side web tools, restricted to the approved domains. V2: the budget is the remaining web budget
+    (lean: shared by the run; wide: the agent's own, capped by the run ceiling); Haiku uses the basic tool versions."""
+    kind = (WIDE_KIND if mode == "wide" else WEB_KIND).get(agent)
+    doms = web_sources(kind, mode, city) if kind else sorted(set(web_sources("flights", mode) + web_sources("hotels", mode)))
     basic = "haiku" in model
     out = []
     if searches > 0:
@@ -286,5 +337,5 @@ def anthropic_web_tools(agent, searches=2, fetches=2, model=""):
                     "max_uses": searches, "allowed_domains": doms})
     if fetches > 0:
         out.append({"type": "web_fetch_20250910" if basic else "web_fetch_20260209", "name": "web_fetch",
-                    "max_uses": fetches, "allowed_domains": doms, "max_content_tokens": 3000})
+                    "max_uses": fetches, "allowed_domains": doms, "max_content_tokens": FETCH_TOKENS})
     return out

@@ -47,3 +47,12 @@ Connectors first. Browser only as fallback. Prefer smaller model for specialists
 - Prices seen for other dates are reported as reference prices (indicative), never as the plan.
 - Run budget: 10 agent calls, 50 tool calls, 240 s, $0.25. Specialists on Haiku. Invalid specialist JSON -> one repair
   turn, then code rebuilds the result from the connectors.
+
+## Web modes (TRAVEL_WEB_MODE=lean|wide, or per run from the console; default lean = the class demo, unchanged)
+- lean: the web opens only on evidence (route/city not covered, nothing fits, connectors down); one budget for the run.
+- wide: every specialist gets its own web budget from its first call (flights 4+4 / 3 sources, hotels 4+4 / 3,
+  activities 5+5 / 5, area guide 2+2 / 2), within a run ceiling of 16 searches, 16 fetches, 80 tool calls, 420 s.
+  Approved domains per kind live in app/tools.py (WEB_SOURCES_WIDE, TOURISM); Booking.com / Agoda are opt-in only
+  (TRAVEL_HOTEL_OPT_IN), Airbnb never. Agents: source plan first, cross-check the top option, stop rules (agent files).
+- The claude-code engine uses the Claude LOGIN only: ANTHROPIC_API_KEY is removed before every `claude -p`.
+  On that engine the cost figure is an API-equivalent estimate (a size indicator, not a bill).

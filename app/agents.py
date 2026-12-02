@@ -64,7 +64,8 @@ def _strip_frontmatter(text):
 def tier2_rules(agent):
     kind = _tools.WEB_KIND.get(agent)
     if not kind:
-        return "- No web fallback for this agent: if your sources fail, report it, do not guess."
+        return ("- Lean mode: no web for this agent - if your sources fail, report it, do not guess. Wide mode: Mission.web lists "
+                "your own web budget and the approved domains (official tourism site, Tripadvisor, GetYourGuide, maps).")
     return (f"""- TIER 2 WEB FALLBACK. Use it ONLY after every connector failed (retry each connector once first).
   The runtime then enables web search / page reading on approved {kind} sites only: {", ".join(_tools.WEB_SOURCES[kind])}.
   Never use or cite {", ".join(_tools.BLOCKED_SOURCES)}. Read-only: no sign-in, no forms, no booking.
@@ -117,6 +118,14 @@ Finish with ONE fenced ```json block that matches this shape, then at most 2 pla
 
 def user_prompt(mission):
     lead = "Start by CALLING YOUR TOOLS. "
+    w = mission.get("web") or {}
+    if w.get("mode") == "wide":
+        lead += (f"WIDE SEARCH: you have your own web budget ({w['web_searches']} searches, {w['page_fetches']} page fetches) and may use "
+                 f"at most {w['max_sources']} sources, only from: {', '.join(w['approved_domains'])}. First line of actions_taken = your "
+                 "source plan (which sources and why). Use connectors first when you have them, then the web. Cross-check the top "
+                 "candidate on a second source when the budget allows; if two sources disagree keep both and report the difference "
+                 "(never average). Stop when 1-3 qualifying options exist AND the top one is cross-checked, or a budget is spent - "
+                 "say which in stop_reason. ")
     if (mission.get("research") or {}).get("reason"):
         r = mission["research"]
         lead = (f"RESEARCH MODE ({r['reason']}): {r.get('brief', '')} The web is open for this call within a small budget shared by the "
@@ -192,6 +201,9 @@ def _search_all(ctx, tools, args, unknowns, actions):
 def _web_fallback(ctx, args, out):
     """Tier 2 for the Demo engine (simulated web results). Opens only when every connector failed."""
     if not ctx.web_allowed():
+        if ctx.web_open or ctx.fallback_open():
+            out["unknowns"].append(f"web search not used: {ctx.web_denied_reason()}")
+            out["stop_reason"] = f"stopped: {ctx.web_denied_reason()}"
         return []
     ok, res = ctx.tool("web_search", args)
     if not ok:

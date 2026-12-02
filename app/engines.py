@@ -37,8 +37,12 @@ WEB_SEARCH_USD = 0.01     # per web search (approx. list price) - page fetches h
 class Ctx:
     """Per agent-call context: enforces the tool-call limit in code and traces every call."""
 
-    def __init__(self, agent, faults, limit, emit, web_open=False, web_budget=None, cost_left=None):
+    def __init__(self, agent, faults, limit, emit, web_open=False, web_budget=None, cost_left=None,
+                 agent_web=None, web_only=False, mode="lean", city=None):
         self.agent, self.faults, self.limit, self.emit = agent, faults or {}, limit, emit
+        self.agent_web = agent_web            # wide mode: this agent's own budget {"search","fetch"} (None = lean)
+        self.web_only = web_only              # research mode: connectors known to have nothing -> web tools only
+        self.mode, self.city = mode, city
         self.web_open = web_open            # V2 research mode: the orchestrator opened the web for a stated reason
         self.web_budget = web_budget if web_budget is not None else {"search": 2, "fetch": 2}   # shared by the whole RUN
         self.cost_left = cost_left
@@ -58,9 +62,23 @@ class Ctx:
         and only while the run's shared web budget lasts."""
         if "web" in self.faults.get("down", []):
             return False
-        if self.web_budget.get("search", 0) <= 0 and self.web_budget.get("fetch", 0) <= 0:
-            return False
-        return self.web_open or self.fallback_open()
+        return self.web_left("search") + self.web_left("fetch") > 0 and (self.web_open or self.fallback_open())
+
+    def web_left(self, k):
+        """Remaining web calls of one kind: the run budget, and in wide mode also this agent's own budget."""
+        left = self.web_budget.get(k, 0)
+        if self.agent_web is not None:
+            left = min(left, self.agent_web.get(k, 0))
+        return max(0, left)
+
+    def web_denied_reason(self):
+        if "web" in self.faults.get("down", []):
+            return "web unavailable (fault)"
+        if self.agent_web is not None and self.agent_web.get("search", 0) + self.agent_web.get("fetch", 0) <= 0:
+            return "this agent's web budget is used up"
+        if self.web_budget.get("search", 0) + self.web_budget.get("fetch", 0) <= 0:
+            return "the run's web budget is used up"
+        return "web is opened by the orchestrator (research / wide mode) or after every connector failed"
 
     def fallback_open(self):
         """Tier 2 opens only when EVERY Tier-1 connector of this agent has failed and none succeeded,
@@ -84,6 +102,8 @@ class Ctx:
             self.web_calls += 1
             k = "fetch" if "fetch" in name.lower() else "search"
             self.web_budget[k] = max(0, self.web_budget.get(k, 0) - 1)
+            if self.agent_web is not None:
+                self.agent_web[k] = max(0, self.agent_web.get(k, 0) - 1)
         sig = name + json.dumps(args or {}, sort_keys=True, default=str)
         self._seen[sig] = self._seen.get(sig, 0) + 1
         self.emit("tool.call", tool=name, args=args, ok=ok, ms=ms, detail=detail)
@@ -96,8 +116,9 @@ class Ctx:
             self.emit("tool.denied", tool=name, detail="not in this agent's allowlist")
             return False, {"error": f"tool {name} not allowed for {self.agent}"}
         if name == "web_search" and not self.web_allowed():
-            self.emit("tool.denied", tool=name, detail="web is opened by the orchestrator (research) or after every connector failed")
-            return False, {"error": "web not allowed in this call"}
+            why = self.web_denied_reason()
+            self.emit("tool.denied", tool=name, detail=why)
+            return False, {"error": f"web not allowed: {why}"}
         if self.calls >= self.limit:
             self.limit_hit = True
             self.emit("tool.limit", tool=name, detail=f"tool-call limit {self.limit} reached, call refused")
@@ -123,9 +144,11 @@ def find_claude_cli():
 
 
 def _clean_env():
+    """Environment for `claude -p`: LOGIN ONLY. The API key the server loaded from .env is removed, so the claude-code
+    engine can never bill the API key (V1 passed it through, and the CLI then used the key instead of the login)."""
     env = dict(os.environ)
     for k in list(env):
-        if k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL"):
+        if k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
             env.pop(k, None)
     return env
 
@@ -146,9 +169,9 @@ def engine_status(refresh=False):
                                cwd=tempfile.gettempdir())
             txt = (r.stdout + r.stderr).strip()
             logged = r.returncode == 0 and '"loggedIn": false' not in txt and "not logged" not in txt.lower()
-            st["claude-code"] = {"available": logged, "cli": cli,
-                                 "note": "Logged in - uses your Claude subscription." if logged else
-                                 f"CLI found but not logged in. Run:  & \"{cli}\" auth login"}
+            st["claude-code"] = {"available": logged, "cli": cli, "auth": "login only (ANTHROPIC_API_KEY removed for this engine)",
+                                 "note": "Logged in - uses your Claude login, never the API key." if logged else
+                                 f"Not logged in (the API key is deliberately not used here). Run:  & \"{cli}\" auth login"}
         except Exception as e:
             st["claude-code"] = {"available": False, "cli": cli, "note": f"CLI check failed: {e}"}
     has_key = bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
@@ -200,9 +223,9 @@ def run_api(agent, mission, ctx):
             ctx.limit_hit = True
             ctx.emit("limit.cost", detail=f"run cost cap reached inside {agent} (${spent():.3f}) - stopped")
             break
-        web_defs = tools.anthropic_web_tools(agent, ctx.web_budget.get("search", 0), ctx.web_budget.get("fetch", 0), model) if web_on else []
+        web_defs = tools.anthropic_web_tools(agent, ctx.web_left("search"), ctx.web_left("fetch"), model, ctx.mode, ctx.city) if web_on else []
         # research mode (route/city not covered): the connectors are known to have nothing, so only the web tools are offered
-        tool_defs = web_defs if ctx.web_open else tools.anthropic_tool_defs(agent) + web_defs
+        tool_defs = web_defs if ctx.web_only else tools.anthropic_tool_defs(agent) + web_defs
         kw = dict(model=model, max_tokens=16000, system=agents.system_prompt(agent), messages=msgs,
                   output_config={"effort": "medium"})
         if tool_defs:
@@ -325,11 +348,16 @@ def run_claude_code(agent, mission, ctx):
     cli = engine_status()["claude-code"].get("cli") or find_claude_cli()
     t0 = time.time()
     work = pathlib.Path(tempfile.mkdtemp(prefix=f"trip-{agent}-"))
-    allowed = [f"mcp__travel__{n}" for n in tools.client_tools(agent)]
-    web = agent in tools.WEB_KIND and (ctx.web_open or any(d in ctx.faults.get("down", []) for d in ("expedia", "edreams"))) \
-        and "web" not in ctx.faults.get("down", [])
+    allowed = [] if ctx.web_only else [f"mcp__travel__{n}" for n in tools.client_tools(agent)]
+    kinds = tools.WIDE_KIND if ctx.mode == "wide" else tools.WEB_KIND
+    web = agent in kinds and (ctx.web_open or any(d in ctx.faults.get("down", []) for d in ("expedia", "edreams"))) \
+        and "web" not in ctx.faults.get("down", []) and ctx.web_left("search") + ctx.web_left("fetch") > 0
+    doms = tools.web_sources(kinds.get(agent), ctx.mode, ctx.city) if web else []
     if web:
-        allowed += ["WebSearch", "WebFetch"]
+        # domain rules: WebFetch is pre-approved ONLY for the approved domains; any other fetch needs a permission that
+        # a non-interactive run cannot give -> denied. WebSearch has no domain rule in the CLI: its count is capped below
+        # by --max-turns and checked afterwards (reported, not enforced per call).
+        allowed += ["WebSearch"] + [f"WebFetch(domain:{d})" for d in doms] + [f"WebFetch(domain:*.{d})" for d in doms]
     calls_file = work / "calls.jsonl"
     cfg = {"mcpServers": {"travel": {"command": sys.executable,
                                      "args": ["-I", str(APP / "mcp_server.py"), "--agent", agent,
@@ -337,7 +365,8 @@ def run_claude_code(agent, mission, ctx):
                                               "--log", str(calls_file)]}}}
     (work / "mcp.json").write_text(json.dumps(cfg), encoding="utf-8")
     (work / "system.md").write_text(agents.system_prompt(agent), encoding="utf-8")
-    cmd = [cli, "-p", agents.user_prompt(mission), "--model", CLI_MODEL,
+    cli_model = "haiku" if "haiku" in MODELS.get(agent, "") else CLI_MODEL     # specialists on Haiku here too
+    cmd = [cli, "-p", agents.user_prompt(mission), "--model", cli_model,
            "--system-prompt-file", str(work / "system.md"),
            "--mcp-config", str(work / "mcp.json"), "--strict-mcp-config",
            "--tools", "WebSearch,WebFetch" if web else "", "--allowedTools", ",".join(allowed),
@@ -386,12 +415,13 @@ def run_claude_code(agent, mission, ctx):
         res = {"status": "failed", "options": [], "unknowns": [], "stop_reason": "no parsable JSON from Claude Code",
                "raw_text": (final or err)[-1500:]}
     shutil.rmtree(work, ignore_errors=True)
-    return res, {"engine": "claude-code", "model": CLI_MODEL, "tool_calls": ctx.calls,
+    return res, {"engine": "claude-code", "model": cli_model, "tool_calls": ctx.calls, "web_domains": doms,
                  "seconds": round(time.time() - t0, 2),
                  "input_tokens": (usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
                                   + usage.get("cache_creation_input_tokens", 0)) if usage else None,
                  "output_tokens": usage.get("output_tokens") if usage else None,
-                 "cost_usd": cost, "cost_note": "subscription (API-equivalent estimate)" if cost else None}
+                 "cost_usd": cost, "cost_note": ("API-equivalent estimate; on the login engine it is a size indicator, not a bill"
+                                                 if cost is not None else None)}
 
 
 RUNNERS = {"demo": run_demo, "api": run_api, "claude-code": run_claude_code}

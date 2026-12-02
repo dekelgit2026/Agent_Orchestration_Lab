@@ -13,8 +13,11 @@
   if none is viable, the result says "no viable plan" and what would fix it. Activities outside the usable time are removed.
 - **Run budget:** 10 agent calls, 50 tool calls, 240 s, $0.25. Specialists run on Haiku. Live runs measured on
   3 Dec 2026: Athens $0.01, Rome (web research) $0.05.
+- **Web modes:** Lean (the class default) or Wide, chosen in Mission Control or with `TRAVEL_WEB_MODE`. In wide mode each
+  specialist, including the activity-planner (official tourism / events sites), gets its own web budget.
+- **The Claude Code engine uses your Claude login only:** the API key from `.env` is removed for it.
 ```
-python -m unittest discover -s tests     # 16 regression tests, Demo engine, free
+python -m unittest discover -s tests     # 29 regression tests, Demo engine, free
 python tests/run_presets.py              # every preset, one line each
 ```
 
