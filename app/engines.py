@@ -125,9 +125,10 @@ def find_claude_cli():
 
 
 def _clean_env():
+    """Environment for `claude -p`: LOGIN ONLY - the API key loaded from .env is removed (it was passed through in V1)."""
     env = dict(os.environ)
     for k in list(env):
-        if k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL"):
+        if k.startswith("CLAUDE_CODE_") or k in ("CLAUDECODE", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
             env.pop(k, None)
     return env
 
