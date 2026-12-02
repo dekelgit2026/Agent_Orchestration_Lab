@@ -283,6 +283,21 @@ def enforce(run, kind, res, web_calls=0):
     n = int(trip.get("travelers") or 1)
     allowed = set(tools.WEB_SOURCES["flights" if kind == "flight" else "hotels"])
     fixed = []
+    if kind == "hotel":
+        generic = re.compile(r"typical|average|not a specific|citywide|city-wide|hotels in |^rome hotels|various|multiple hotels", re.I)
+        keep = []
+        for o in res.get("options") or []:
+            if generic.search(str(o.get("name") or "")):
+                op = o.get("original_price") or {}
+                res.setdefault("reference_prices", []).append({
+                    "what": str(o.get("name")), "dates": str(o.get("price_basis") or "not date-specific")[:120],
+                    "amount": op.get("amount") if isinstance(op.get("amount"), (int, float)) else o.get("nightly_per_room"),
+                    "currency": op.get("currency") or trip["currency"], "per": op.get("per") or "night",
+                    "source_url": o.get("source_url") or ""})
+                fixed.append(f"'{o.get('name')}' is not a specific hotel - moved to reference prices")
+            else:
+                keep.append(o)
+        res["options"] = keep
     for o in res.get("options") or []:
         src = str(o.get("source") or "")
         if src in ("expedia", "edreams") or demo:
@@ -586,7 +601,17 @@ def mission_for(run, agent, budget, retry_reason=None):
     m_trip = {k: v for k, v in r["trip"].items() if k not in ("origin_input", "destination_input")}
     # V2: no fx in the Mission - agents report original prices; code converts with the official rates
     research = None
-    if run.web_open_for.get(agent):
+    if run.web_open_for.get(agent) and agent == "activity-planner":
+        dp = m_trip.get("destination_place") or {}
+        research = {"reason": "not covered", "brief": (
+            f"The lab has no activity sources for {dp.get('city')}, so only web_search and web_fetch are available. Plan THINGS TO DO "
+            f"(not flights, not hotels) for {m_trip['depart']} to {m_trip['return']}, {m_trip['travelers']} traveler(s), interests "
+            f"{', '.join(r.get('preferences', {}).get('interests') or []) or 'general'}. Steps: (1) find the official tourism / events "
+            f"site and search its events for THESE dates (concerts, shows, exhibitions, festivals); (2) add top attractions with opening "
+            f"hours and ticket prices (Tripadvisor / GetYourGuide); (3) return ONE plan object: days -> items (max 3 per day), "
+            f"price_per_person as seen (unknown -> unknown_price_items), opening hours, source + source_url per item. "
+            f"Events must be ON the trip dates; anything not open on those dates is rejected with the reason.")}
+    elif run.web_open_for.get(agent):
         dp = m_trip.get("destination_place") or {}
         what = "round-trip flights" if agent == "flight-searcher" else "hotels"
         research = {"reason": "not covered", "brief": (

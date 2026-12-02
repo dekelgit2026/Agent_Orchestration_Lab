@@ -74,6 +74,28 @@ class Modes(Base):
         self.assertIn(tools.WEB_MODE_DEFAULT, ("lean", "wide"))
 
 
+class Briefs(Base):
+    def test_activity_research_brief_is_about_activities(self):
+        run = orchestrator.Run({"engine": "claude-code", "web_mode": "wide", "trip": {"origin": "TLV", "destination": "ROM",
+               "depart": "2027-01-14", "return": "2027-01-17", "travelers": 2, "currency": "ILS",
+               "destination_place": {"city": "Rome", "airports": ["FCO", "CIA"]}}, "budget": 6000, "preferences": {"interests": ["music"]}})
+        run.web_open_for["activity-planner"] = True
+        brief = orchestrator.mission_for(run, "activity-planner", 1200)["research"]["brief"]
+        self.assertIn("THINGS TO DO", brief)
+        self.assertIn("events", brief)
+        self.assertNotIn("Find hotels", brief)
+
+    def test_generic_hotel_listing_is_not_an_option(self):
+        run = orchestrator.Run({"engine": "claude-code", "trip": {"currency": "ILS", "travelers": 2, "depart": "2027-01-14",
+                                                                  "return": "2027-01-17"}, "budget": 6000})
+        res = {"options": [{"name": "Rome hotels, typical nightly rate (not a specific hotel)", "nightly_per_room": 423,
+                            "source": "trivago.com", "source_url": "https://www.trivago.com/x", "evidence": "estimate",
+                            "check_in": "2027-01-14", "check_out": "2027-01-17"}]}
+        orchestrator.enforce(run, "hotel", res, web_calls=2)
+        self.assertEqual(res["options"], [])
+        self.assertEqual(len(res["reference_prices"]), 1)
+
+
 class Allowlists(unittest.TestCase):
     def test_blocked_and_unknown_domains_rejected(self):
         for mode in ("lean", "wide"):
