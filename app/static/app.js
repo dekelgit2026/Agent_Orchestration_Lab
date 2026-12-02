@@ -127,7 +127,7 @@ function setCatalog(v) {
   const r = App.state.real;
   $("catSeg").querySelector('[data-v="real"]').disabled = !r;
   $("catNote").textContent = v === "real" ? (r ? `Real models seen on Zap/manufacturer pages on ${r.built_at}: ${r.models} models, ${r.with_photo} with photos. Prices are a dated snapshot.` : "")
-                                          : "Fictional models (-F#) for free, repeatable tests. Photos are illustrations.";
+                                          : "Fictional models (-F#) for free, repeatable tests - no real photos. For real product photos choose Real snapshot (cases R1-R3); works in Demo too, no API key needed.";
 }
 const MH_HINT = {laptop: "keys: ram_gb, storage_gb, screen_in, weight_kg, battery_h, refresh_hz", dishwasher: "keys: width_cm, place_settings, noise_db, energy_class",
                  refrigerator: "keys: capacity_l, width_cm, height_cm, energy_class, no_frost",
@@ -292,7 +292,7 @@ function renderPlan(f, box) {
     const max = Math.max(...offers.map(x => x.landed_total), 1);
     const media = p.image_url
       ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('photo');this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')"><span class="imgsrc">photo: ${esc(p.image_source || "retailer")}</span>`
-      : `${illus(need.category, p.brand)}<span class="imgsrc">illustration (no photo in source)</span>`;
+      : `${illus(need.category, p.brand)}<span class="imgsrc">illustration - sample model has no photo (use Real snapshot / R1-R3)</span>`;
     const rel = p.reliability === "poor" ? "bad" : p.reliability === "good" ? "good" : "warn";
     return `<div class="pcard ${top ? "top" : ""}"><div class="media ${p.image_url ? "photo" : ""}">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}</div>
       <div class="body"><div class="brand">${esc(p.brand)}</div><h3>${esc(p.model)}</h3>
