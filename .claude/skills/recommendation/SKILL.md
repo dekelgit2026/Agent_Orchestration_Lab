@@ -12,3 +12,5 @@ Scores 0-10:
 - brand: tier premium 9, premium-mainstream 8, mainstream 7, budget-mainstream 5, budget 3; reliability poor -4, mixed -1
 Weights by priority: balanced price .35 value .25 rating .25 brand .15 | price-first .55 .2 .15 .1 | quality-first .15 .25 .35 .25
 #1 = highest total that is rated and not poor-reliability; then the next two. One-line "why" each, plus trade-offs vs #1.
+If no rated, non-poor option qualifies, #1 = highest total, and the reason MUST say it has no buyer rating (quality unverified).
+The reason and trade-offs describe the actual data: never write "among rated" (or any claim) that the picks do not support.

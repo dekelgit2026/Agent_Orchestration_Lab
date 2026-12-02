@@ -85,6 +85,10 @@ def main(d):
         ok_alt = [p for p in picks[1:3] if (reviews.get(p.get("model_id")) or {}).get("reliability") in ("good", "mixed")]
         check("recommended reliability", r.get("reliability") != "poor" or not ok_alt,
               "recommended model has POOR reliability while a better-rated alternative exists")
+        reason = str((rec.get("recommendation") or {}).get("reason") or "").lower()
+        claims_rated = any(w in reason for w in ("among rated", "best-rated", "best rated", "highest rated", "top-rated", "top rated"))
+        check("reason matches data", not (claims_rated and not isinstance(r.get("rating"), (int, float))),
+              "the reason claims the pick is rated, but the recommended model has no buyer rating - say it is unrated")
         if len(picks) < 3:
             warn("fewer than 3 picks", f"only {len(picks)} qualify")
         print(f"PICK1 {picks[0].get('offer', {}).get('landed_total')} / BUDGET {budget}")

@@ -333,19 +333,35 @@ def demo_recommender(m, ctx):
     top = picks[:3]
     for i, p in enumerate(top, 1):
         p["rank"] = i
-        bits = [f"total {p['total_score']}/10", f"{p['offer']['landed_total']} ILS at {p['offer']['site']}",
-                f"rating {p['rating']}", f"reliability {p['reliability']}"]
+        rated_p = isinstance(p["rating"], (int, float))
+        bits = [f"total {p['total_score']}/10", f"{p['offer']['landed_total']:,.0f} ILS at {p['offer']['site']}",
+                f"rating {p['rating']}" if rated_p else "no buyer rating", f"reliability {p['reliability']}"]
         if p["offer"].get("importer") == "parallel":
             bits.append("PARALLEL IMPORT (warranty risk)")
         best = max(p["scores"], key=p["scores"].get)
         p["why"] = f"Strongest on {best}; " + ", ".join(bits)
     r1 = top[0]
     out["options"] = top
-    out["recommendation"] = {"model_id": r1["model_id"],
-                             "reason": f"{r1['brand']} {r1['model']} has the best weighted score ({r1['total_score']}) among rated, "
-                                       f"non-poor-reliability options that fit the budget and must-haves.",
-                             "trade_offs": [f"#{p['rank']} {p['brand']} {p['model']}: {p['offer']['landed_total'] - r1['offer']['landed_total']:+} ILS, "
-                                            f"rating {p['rating']} vs {r1['rating']}" for p in top[1:]]}
+    # the reason must describe the data, not the ideal case (an unrated #1 is said out loud)
+    rated = lambda p: isinstance(p["rating"], (int, float))
+    n_rated = sum(1 for p in top if rated(p))
+    fit = "that fit the budget and must-haves"
+    if rated(r1) and r1["reliability"] != "poor":
+        why1 = f"has the best weighted score ({r1['total_score']}) among rated, non-poor-reliability options {fit}."
+    elif n_rated == 0:
+        why1 = (f"has the best weighted score ({r1['total_score']}) of the options {fit}. None of them has a buyer rating, "
+                f"so the choice rests on price, value and brand only - quality is unverified.")
+    else:
+        why1 = (f"has the best weighted score ({r1['total_score']}) of the options {fit}. It has no buyer rating or poor "
+                f"reliability, and no rated, non-poor option qualified - quality is unverified.")
+
+    def rating_cmp(p):
+        if not rated(p) and not rated(r1):
+            return "both unrated"
+        return f"rating {p['rating'] if rated(p) else 'none'} vs {r1['rating'] if rated(r1) else 'none'}"
+    out["recommendation"] = {"model_id": r1["model_id"], "reason": f"{r1['brand']} {r1['model']} {why1}",
+                             "trade_offs": [f"#{p['rank']} {p['brand']} {p['model']}: {p['offer']['landed_total'] - r1['offer']['landed_total']:+,.0f} ILS, "
+                                            f"score {p['total_score']} vs {r1['total_score']}, {rating_cmp(p)}" for p in top[1:]]}
     if len(top) < 3:
         out["unknowns"].append(f"only {len(top)} model(s) qualify")
     out["stop_reason"] = f"{len(top)} pick(s) ranked"
