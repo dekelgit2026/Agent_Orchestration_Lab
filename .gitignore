@@ -1,0 +1,5 @@
+.env
+runs/*/
+!runs/sample-pass/
+!runs/sample-fail/
+__pycache__/

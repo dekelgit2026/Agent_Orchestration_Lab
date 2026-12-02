@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Orchestrator · Agent Console</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side">
+    <div class="brand"><div class="logo"><span></span></div><div><b>Trip Orchestrator</b><small>agent orchestration lab</small></div></div>
+    <button class="navbtn on" data-view="mission"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Mission Control</button>
+    <button class="navbtn" data-view="arch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="8.5" y="14" width="7" height="7" rx="2"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>Architecture</button>
+    <button class="navbtn" data-view="inspect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8 11h6M11 8v6"/></svg>Run Inspector</button>
+    <button class="navbtn" data-view="runs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Runs &amp; Scorecard</button>
+    <div class="navsep"></div>
+    <div class="ptitle" style="padding:0 8px;margin:0">Systems</div>
+    <div class="sysswitch">
+      <a href="http://localhost:8760/" title="Lab Hub: toggle between systems"><i style="background:#b794f6"></i>Lab Hub (8760)</a>
+      <a class="cur" href="http://localhost:8765/"><i style="background:#38bdf8"></i>Trip planner (8765)</a>
+      <a href="http://localhost:8766/" title="ShopIQ console"><i style="background:#ff7a59"></i>ShopIQ (8766)</a>
+    </div>
+    <div class="navsep"></div>
+    <div class="modechip"><span class="dot" id="modeDot"></span><span id="modeText">Demo mode</span></div>
+    <div class="foot">Search only. Nothing is booked.<br>Data: synthetic fixtures.</div>
+  </nav>
+
+  <main>
+    <!-- ======================= MISSION CONTROL -->
+    <section class="view on" id="v-mission">
+      <div class="vhead"><div><h1>Mission Control</h1><p>Pick a test case or write a mission, choose the architecture and engine, run it, and watch the agents work.</p></div></div>
+      <div class="mc">
+        <div class="grid">
+          <div class="panel">
+            <div class="ptitle">Test cases</div>
+            <div class="cases" id="cases"></div>
+            <div class="expect" id="expect" hidden></div>
+          </div>
+          <div class="panel">
+            <div class="ptitle">Mission</div>
+            <div class="row2"><div><label class="f">Origin</label><input class="f" id="origin"></div><div><label class="f">Destination</label><input class="f" id="destination"></div></div>
+            <div class="row2"><div><label class="f">Depart</label><input class="f" id="depart" placeholder="YYYY-MM-DD"></div><div><label class="f">Return</label><input class="f" id="return" placeholder="YYYY-MM-DD"></div></div>
+            <div class="row2"><div><label class="f">Travelers</label><input class="f" id="travelers" type="number" min="1"></div><div><label class="f">Max stops</label><input class="f" id="max_stops" type="number" min="0"></div></div>
+            <div class="row2"><div><label class="f">Total budget</label><input class="f" id="budget" type="number"></div><div><label class="f">Currency</label><input class="f" id="currency"></div></div>
+            <label class="f">Trip notes <span class="muted">(what you want, in your words - sent to every agent)</span></label>
+            <textarea class="f" id="notes" rows="2" placeholder="e.g. quick business trip, central hotel for easy commute"></textarea>
+            <label class="tog" style="margin-top:8px"><input type="checkbox" id="include_acts" class="on-ok" checked>Plan activities</label>
+            <div id="actsFields">
+              <div class="row2"><div><label class="f">Interests <span class="muted">(activity types)</span></label><input class="f" id="interests" placeholder="history, food"></div>
+              <div><label class="f">Pace</label><select class="f" id="pace" style="width:100%"><option>relaxed</option><option>moderate</option><option>packed</option></select></div></div>
+            </div>
+            <label class="f" style="margin-top:14px">Architecture</label>
+            <div class="seg" id="archSeg"><button data-v="multi" class="on">Orchestrator + 3 agents</button><button data-v="solo">Single agent</button></div>
+            <label class="f">Engine</label>
+            <div class="seg" id="engSeg"><button data-v="demo" class="on">Demo</button><button data-v="claude-code">Claude Code</button><button data-v="api">Claude API</button></div>
+            <div class="engnote" id="engNote"></div>
+            <label class="f" style="margin-top:14px">Fault injection</label>
+            <label class="tog"><input type="checkbox" id="f_expedia">Expedia connector down</label>
+            <label class="tog"><input type="checkbox" id="f_edreams">eDreams connector down</label>
+            <label class="tog"><input type="checkbox" id="f_web">Web down (activity sources + Tier-2 web fallback)</label>
+            <label class="tog"><input type="checkbox" id="f_sloppy">Context fault: wrong max_stops in flight Mission (round 1)</label>
+            <div class="faultwarn" id="faultWarn" hidden></div>
+            <button class="btn primary" id="runBtn" style="width:100%;margin-top:12px;padding:11px">Run mission</button>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="agents" id="agentCards"></div>
+          <div class="kpis">
+            <div class="statusbig"><span class="pill" id="kStatus">READY</span></div>
+            <div class="kpi"><small>Elapsed</small><b id="kElapsed">-</b></div>
+            <div class="kpi"><small>Agent calls</small><b id="kAgents">-</b></div>
+            <div class="kpi"><small>Tool calls</small><b id="kTools">-</b></div>
+            <div class="kpi"><small>Re-delegations</small><b id="kRounds">-</b></div>
+            <div class="kpi"><small>Tokens</small><b id="kTokens">-</b></div>
+            <div class="kpi"><small>Cost</small><b id="kCost">-</b></div>
+          </div>
+          <div class="panel">
+            <div class="ptitle">Result <span class="muted mono" id="runIdLbl" style="text-transform:none;letter-spacing:0;margin-left:auto"></span></div>
+            <div id="planBox"><div class="empty">No run yet. Pick test case 1 and press <b>Run mission</b>.</div></div>
+          </div>
+          <div class="panel">
+            <div class="ptitle">Live activity <span class="muted" style="text-transform:none;letter-spacing:0;margin-left:auto">full step-by-step detail in Run Inspector</span></div>
+            <div class="feed" id="feed"><div class="empty">Waiting for a run.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= ARCHITECTURE -->
+    <section class="view" id="v-arch">
+      <div class="vhead">
+        <div><h1>Architecture</h1><p id="archSub">How the orchestration is wired. Replay a run to watch delegation, tool calls, validation and re-delegation move through it.</p></div>
+        <div class="right"><div class="seg" id="archMode"><button data-v="local" class="on">Local (today)</button><button data-v="operational">Operational (to ship)</button></div></div>
+      </div>
+      <div class="archbar" id="replayBar">
+        <div class="runpick"><span class="muted" style="font-size:12.5px">Replay run</span><select class="f" id="replaySel"></select></div>
+        <button class="btn sm" id="replayBtn">&#9654; Replay</button>
+        <div class="seg" id="speedSeg" style="width:auto"><button data-v="700">0.5x</button><button data-v="350" class="on">1x</button><button data-v="120">3x</button></div>
+        <div class="legend2" style="margin-left:auto" id="archLegend"></div>
+      </div>
+      <div class="archwrap">
+        <div>
+          <div class="canvas" id="canvas"><svg class="wires" id="wires"></svg><div class="lanes" id="lanes"></div></div>
+          <div class="caption" id="caption"><span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span></div>
+        </div>
+        <div class="grid">
+          <div class="panel side-detail" id="detail"></div>
+          <div class="panel" id="archExtra"></div>
+        </div>
+      </div>
+      <div id="gapSection"></div>
+    </section>
+
+    <!-- ======================= INSPECTOR -->
+    <section class="view" id="v-inspect">
+      <div class="vhead">
+        <div><h1>Run Inspector</h1><p>Every step the orchestrator took and what each agent did: the mission it got, its tool calls, model turns, results, rejections, and health (loops, limits, exceptions).</p></div>
+        <div class="right runpick"><select class="f" id="inspSel"></select></div>
+      </div>
+      <div id="inspBox"><div class="empty">Run a mission first, or pick a saved run above.</div></div>
+    </section>
+
+    <!-- ======================= RUNS -->
+    <section class="view" id="v-runs">
+      <div class="vhead"><div><h1>Runs &amp; Scorecard</h1><p>Every saved run. Compare the orchestrator with the single-agent baseline on the same case and engine (docs/scorecard.md).</p></div></div>
+      <div class="panel" id="runsBox"><div class="empty">Loading...</div></div>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+<script src="/static/arch.js"></script>
+<script src="/static/inspector.js"></script>
+</body>
+</html>
