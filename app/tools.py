@@ -43,12 +43,31 @@ def _down(faults, name):
         raise ToolError(f"{name} source unavailable (HTTP 503, fault injected)")
 
 
+# Evidence classes (V2) - assigned by CODE from where a row came from, never by the model:
+#   synthetic = lab fixture data (made up)      snapshot = dated real catalog snapshot (stock/shipping not verified)
+#   cache     = seen by an earlier live run     live     = read on a real web page in this run
+#   estimate  = a number the model produced without a tool result behind it (flagged, never "success")
+EVIDENCE_OF_ORIGIN = {"fixture": "synthetic", "demo": "synthetic", "catalog": "snapshot", "run": "cache", "web": "cache"}
+EVIDENCE_CLASSES = ("synthetic", "snapshot", "cache", "live", "estimate")
+
+
+def landed(price, shipping):
+    """Landed total = price + shipping, computed in code. Unknown shipping -> unknown landed total (never 0)."""
+    if not isinstance(price, (int, float)):
+        return None
+    if isinstance(shipping, (int, float)):
+        return round(price + shipping, 2)
+    if str(shipping).strip().lower() in ("free", "0", "included"):
+        return price
+    return None
+
+
 def _offer_row(o):
-    landed = (o["price"] or 0) + (o["shipping"] or 0)
+    ship = o["shipping"] if o["shipping"] is not None else "unknown"
     return {"offer_id": f"{o['site']}#{o['id']}", "site": o["site"], "seller": o["seller"], "price": o["price"],
-            "shipping": o["shipping"] if o["shipping"] is not None else "not stated", "landed_total": landed,
-            "evidence_hint": "snapshot" if o["origin"] == "catalog" else None, "currency": "ILS", "in_stock": o["in_stock"],
-            "delivery_days": o["delivery_days"] if o["delivery_days"] is not None else "not stated",
+            "shipping": ship, "landed_total": landed(o["price"], ship),
+            "evidence_hint": EVIDENCE_OF_ORIGIN.get(o["origin"], "estimate"), "currency": "ILS", "in_stock": o["in_stock"],
+            "delivery_days": o["delivery_days"] if o["delivery_days"] is not None else "unknown",
             "warranty": o["warranty"], "importer": o["importer"], "url": o["url"], "origin": o["origin"],
             "retrieved_at": o["retrieved_at"], "remarks": o.get("remarks") or ""}
 
@@ -97,10 +116,9 @@ def retailer_search(args, faults):
 
 def review_lookup(args, faults):
     _down(faults, "reviews")
-    rows = db.reviews_for(args.get("model_id"))
-    if not rows:
-        raise ToolError(f"no review data for {args.get('model_id')}")
-    return {"source": "review summaries (SQLite)", "retrieved_at": now_iso(), "results": [
+    rows = db.reviews_for(args.get("model_id"))      # no data = EMPTY result, not an error (V2: empty != error)
+    return {"source": "review summaries (SQLite)", "retrieved_at": now_iso(),
+            "note": "" if rows else "no review data for this model - say rating unknown", "results": [
         {"model_id": r["model_id"], "rating": r["avg"], "reviews_count": r["count"], "reliability": r["reliability"],
          "notes": r["notes"], "source": r["source"], "source_url": r["url"], "origin": r["origin"]} for r in rows]}
 
@@ -115,7 +133,7 @@ def _web_fallback(args, faults):
     rows = [o for o in data["offers"] if o["model_id"] == args.get("model_id")]
     return {"source": "web (simulated)", "retrieved_at": now_iso(), "results": [
         {"offer_id": o["url"], "site": o["domain"], "seller": o["seller"], "price": o["price"], "shipping": o["shipping"],
-         "landed_total": o["price"] + o["shipping"], "currency": "ILS", "in_stock": o["in_stock"],
+         "landed_total": landed(o["price"], o["shipping"]), "evidence_hint": "live", "currency": "ILS", "in_stock": o["in_stock"],
          "delivery_days": o["delivery_days"], "warranty": o["warranty"], "importer": o["importer"], "url": o["url"],
          "origin": "web"} for o in rows]}
 
@@ -165,9 +183,18 @@ def anthropic_tool_defs(agent):
     return [{"name": n, "description": TOOLS[n]["description"], "input_schema": TOOLS[n]["schema"]} for n in client_tools(agent)]
 
 
-def anthropic_web_tools(agent):
+def anthropic_web_tools(agent, searches=3, fetches=3, model=""):
+    """Server web tools for one research call. Budget comes from the RUN (shared across agents), not per agent.
+    Haiku uses the basic tool versions (the _20260209 dynamic-filtering variants need Sonnet/Opus)."""
     kind = WEB_KIND.get(agent)
     doms = WEB_SOURCES[kind] if kind else sorted({d for v in WEB_SOURCES.values() for d in v})
     doms = [d for d in doms if d not in BLOCKED_SOURCES]
-    return [{"type": "web_search_20260209", "name": "web_search", "max_uses": 3, "allowed_domains": doms},
-            {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 3, "allowed_domains": doms, "max_content_tokens": 6000}]
+    basic = "haiku" in model
+    out = []
+    if searches > 0:
+        out.append({"type": "web_search_20250305" if basic else "web_search_20260209", "name": "web_search",
+                    "max_uses": searches, "allowed_domains": doms})
+    if fetches > 0:
+        out.append({"type": "web_fetch_20250910" if basic else "web_fetch_20260209", "name": "web_fetch",
+                    "max_uses": fetches, "allowed_domains": doms, "max_content_tokens": 2000})
+    return out

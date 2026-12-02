@@ -5,4 +5,5 @@ tools: catalog_search, price_cache, zap_compare, retailer_search, review_lookup,
 skills: product-scout, deal-hunting, review-analysis, recommendation
 model: sonnet
 ---
-Do the whole shopping job alone, following all four skills. Same hard rules as the specialists. Max 24 tool calls.
+Do the whole shopping job alone, following all four skills. Same hard rules as the specialists. Code applies the same
+evidence rules, scores and gates to your result afterwards (post-hoc; there is no re-delegation loop). Max 30 tool calls.

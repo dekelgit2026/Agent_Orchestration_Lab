@@ -1,13 +1,15 @@
-"""ShopIQ orchestrator: a PIPELINE with dependencies (contrast with the trip planner's flat fan-out).
+"""ShopIQ orchestrator (V2): a PIPELINE with dependencies (contrast with the trip planner's flat fan-out).
 
-  intake -> product-scout -> [deal-hunter || review-analyst] -> recommender -> check_shop.py -> re-delegate? -> assemble
-                                (parallel: both need only the candidate list)    (needs all three)
+  intake -> feasibility gate (code, $0) -> product-scout -> [deal-hunter || review-analyst] -> evidence rules (code)
+         -> research step? (one bounded, shared web step) -> code scores -> recommender (judgement) -> code gates
+         -> check_shop.py -> route the assessment (accept | revise | research_required | abstain) -> assemble
 
-Decisions it makes from evidence: stop at intake if fields are missing; stop if no candidate meets the must-haves;
-skip the recommender if no offers exist (tools down); re-delegate ONLY the recommender with the failing checks named
-(max 2 rounds, never an identical Mission twice); learn offers/ratings into SQLite so the next run can hit the cache.
+V2 rules: code does every number (landed totals, scores, evidence classes); the LLM judges; code gates only DOWNGRADE
+an LLM decision; the web opens on evidence (empty / insufficient / stale / unrated), not only on errors; every run has
+hard limits (agent calls, tool calls, web calls, wall clock, $ cost). V1 is kept as git tag v1-baseline.
 """
 import json
+import math
 import pathlib
 import re
 import subprocess
@@ -20,14 +22,24 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import quote_plus
 
+import agents
 import db
 import engines
 import fx
+import tools
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
-LIMITS = {"product-scout": 8, "deal-hunter": 20, "review-analyst": 10, "recommender": 2, "shop-solo": 30}
-MAX_SUBAGENT_CALLS, MAX_ROUNDS = 10, 2
+LIMITS = {"product-scout": 8, "deal-hunter": 14, "review-analyst": 8, "recommender": 2, "shop-solo": 30}   # per agent call
+# Run budget (V2, lean): checked before every agent call; the web budget is shared by the whole run.
+RUN_LIMITS = {"agent_calls": 8, "rounds": 2, "research_rounds": 2, "tool_calls": 40, "wall_s": 180, "cost_usd": 0.20,
+              "web_search": 3, "web_fetch": 3}
+MAX_SUBAGENT_CALLS, MAX_ROUNDS = RUN_LIMITS["agent_calls"], RUN_LIMITS["rounds"]
+COST_ESTIMATE = {"demo": "$0 (scripted, no model)", "api": "~$0.03-0.08 (cap $0.20)", "claude-code": "subscription (cap $0.20 API-equivalent)"}
+
+
+class BudgetStop(Exception):
+    """A run limit was reached: stop starting new work and assemble what exists."""
 FILE_OF = {"product-scout": "scout.json", "deal-hunter": "deals.json", "review-analyst": "reviews.json", "recommender": "recommendation.json"}
 REGISTRY = {}
 MH_RE = re.compile(r"^\s*([a-z_]+)\s*(>=|<=|=|between)\s*(.+?)\s*$", re.I)
@@ -44,6 +56,13 @@ class Run:
         self.agents, self.agent_runs, self.last_mission = {}, [], {}
         self.t0 = time.time()
         self.subagent_calls = 0
+        self.limits = dict(RUN_LIMITS, **(req.get("limits") or {}))
+        self.web_budget = {"search": self.limits["web_search"], "fetch": self.limits["web_fetch"]}
+        self.research_rounds = 0
+        self.coverage = None
+        self.researched = set()
+        self.budget_hit = None
+        self.results = {}
         self.metrics = {"tool_calls": 0, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cost_usd": 0.0,
                         "cost_without_cache_usd": 0.0, "tokens_known": True}
         self.db_before = db.summary()["stats"]
@@ -121,8 +140,21 @@ def normalize(agent, res):
     return fixed
 
 
-def _call_agent(run, agent, mission, stage, round_no=0):
+def _check_budget(run):
+    L, m = run.limits, run.metrics
+    if run.subagent_calls >= L["agent_calls"]:
+        raise BudgetStop(f"agent calls ({L['agent_calls']})")
+    if m["tool_calls"] >= L["tool_calls"]:
+        raise BudgetStop(f"tool calls ({L['tool_calls']})")
+    if time.time() - run.t0 >= L["wall_s"]:
+        raise BudgetStop(f"wall clock ({L['wall_s']} s)")
+    if m["cost_usd"] >= L["cost_usd"]:
+        raise BudgetStop(f"cost (${L['cost_usd']})")
+
+
+def _call_agent(run, agent, mission, stage, round_no=0, web_open=False):
     engine = run.req.get("engine", "demo")
+    _check_budget(run)
     run.subagent_calls += 1
     call_id = f"{agent}#{run.subagent_calls}"
     rec = {"call_id": call_id, "agent": agent, "round": round_no, "stage": stage, "engine": engine, "mission": mission,
@@ -147,7 +179,9 @@ def _call_agent(run, agent, mission, stage, round_no=0):
                 rec["flags"].append({"action": action, **kw})
 
     faults = dict(run.req.get("faults") or {}, _engine=engine, _catalog=run.req.get("catalog") or "sample")     # tools use _engine to keep Demo-learned data apart
-    ctx = engines.Ctx(agent, faults, LIMITS[agent], on_event)
+    tool_left = max(1, run.limits["tool_calls"] - run.metrics["tool_calls"])
+    ctx = engines.Ctx(agent, faults, min(LIMITS[agent], tool_left), on_event, web_open=web_open, web_budget=run.web_budget,
+                      cost_left=round(run.limits["cost_usd"] - run.metrics["cost_usd"], 4))
     exc = None
     try:
         res, met = engines.run_agent(engine, agent, mission, ctx)
@@ -158,6 +192,11 @@ def _call_agent(run, agent, mission, stage, round_no=0):
                     {"engine": engine, "tool_calls": ctx.calls, "seconds": None})
     res.setdefault("options", [])
     res.setdefault("unknowns", [])
+    if agent in ("deal-hunter", "review-analyst") and "parsable" in str(res.get("stop_reason", "")) and ctx.log:
+        sal = agents.salvage(agent, ctx.log, mission.get("candidates"))
+        if sal["options"]:
+            run.emit(agent, "output.salvaged", call_id=call_id, detail=f"invalid model JSON - {sal['stop_reason']}")
+            res = sal
     if agent == "shop-solo":
         for k, a in (("reviews", "review-analyst"), ("deals", "deal-hunter"), ("recommendation", "recommender")):
             if isinstance(res.get(k), dict):
@@ -235,10 +274,272 @@ def mission(run, agent, extra=None, retry_reason=None, budget=None):
     return m
 
 
+# ------------------------------------------------------------------ V2: code rules around the agents
+def feasibility_gate(run):
+    """Free pre-check (no model, no web): how many catalog models meet the must-haves AND the budget?
+    Fewer than 2 -> ask the user before spending anything. Skipped when the user chose to proceed, when the catalog
+    does not cover the category (the scout must research), or when the catalog is down."""
+    req, need = run.req, run.need
+    if "catalog" in ((req.get("faults") or {}).get("down") or []):
+        return None
+    dataset = "real" if (req.get("catalog") or "sample") == "real" else "sample"
+    rows = db.find_models(need["category"] or None, None, dataset)
+    if not rows:
+        return None
+    budget = req["budget"]
+    fitting = [r for r in rows if all(agents.meets(r["specs"], m) for m in need["must_haves"])]
+    priced = []
+    for r in fitting:
+        floors = [tools.landed(o["price"], o["shipping"]) or o["price"] for o in db.offers_for(r["id"])
+                  if o["origin"] in ("fixture", "catalog") and o["in_stock"] and isinstance(o["price"], (int, float))]
+        if floors:
+            priced.append((min(floors), r))
+    within = [x for x in priced if x[0] <= budget]
+    run.coverage = {"meet_must_haves": len(fitting), "in_budget": len(within),
+                    "in_budget_models": [r["id"] for _, r in sorted(within, key=lambda x: x[0])][:4],
+                    "next_cheapest_models": [r["id"] for pf, r in sorted(priced, key=lambda x: x[0]) if pf > budget][:2]}
+    if len(within) >= 2 or req.get("proceed"):
+        return None
+    priced.sort(key=lambda x: x[0])
+    over = [x for x in priced if x[0] > budget]
+    target = (within + over)[:3]
+    suggest = int(math.ceil(target[-1][0] / 100.0) * 100) if len(target) > len(within) else None
+    excl = {agents.mh_label(m): sum(1 for r in rows if not agents.meets(r["specs"], m)) for m in need["must_haves"]}
+    strict = max(excl, key=excl.get) if excl and max(excl.values()) else None
+    cur = need["currency"]
+    return {"in_budget": len(within), "meet_must_haves": len(fitting), "catalog_models": len(rows),
+            "cheapest": [{"brand": r["brand"], "model": r["model"], "price": pf} for pf, r in priced[:4]],
+            "suggest_budget": suggest, "strictest_must_have": strict, "strictest_excludes": excl.get(strict) if strict else 0,
+            "question": (f"Only {len(within)} of {len(fitting)} matching model(s) fit {budget:,} {cur}"
+                         + (f"; {len(target)} options start from {suggest:,} {cur}" if suggest else "")
+                         + (f"; the must-have '{strict}' excludes {excl[strict]} of {len(rows)} models" if strict else "")
+                         + ". Continue anyway (costs a run), raise the budget, or relax a must-have?")}
+
+
+def enforce_offers(run, deals, agent_web_calls=0):
+    """Evidence rules in CODE: evidence class from where the number came from, unknown shipping stays unknown,
+    landed total = price + shipping, best offer = cheapest defensible in-stock offer. Returns the corrections made."""
+    demo = run.req.get("engine", "demo") == "demo"
+    allowed = set(tools.WEB_SOURCES["deals"])
+    fixed = []
+    for d in deals.get("options") or []:
+        prio = {"fixture": 0, "catalog": 0, "demo": 1, "run": 2, "web": 2}
+        known = sorted(db.offers_for(d.get("model_id")), key=lambda r: prio.get(r["origin"], 3))
+        offers = [x for x in [d.get("best_offer")] + (d.get("other_offers") or []) if isinstance(x, dict)]
+        for o in offers:
+            price = o.get("price")
+            if not isinstance(price, (int, float)) and isinstance(o.get("landed_total"), (int, float)) and o.get("shipping") in (0, "0", "free"):
+                price = o["price"] = o["landed_total"]
+            row = next((r for r in known if r["site"] == o.get("site") and isinstance(price, (int, float))
+                        and isinstance(r["price"], (int, float)) and abs(r["price"] - price) <= 1), None)
+            if row:
+                ev = tools.EVIDENCE_OF_ORIGIN.get(row["origin"], "estimate")
+                o["shipping"] = row["shipping"] if row["shipping"] is not None else "unknown"
+            elif demo:
+                ev = "synthetic"              # Demo web results are simulated
+            elif agent_web_calls and str(o.get("url") or "").startswith("http") and \
+                    any(dom in str(o.get("site") or o.get("url")) for dom in allowed):
+                ev = "live"
+            else:
+                ev = "estimate"
+            if o.get("evidence") != ev:
+                fixed.append(f"{d.get('model_id')}@{o.get('site')}: evidence {o.get('evidence')} -> {ev}")
+                o["evidence"] = ev
+            if o.get("shipping") in (None, "", "not stated", "unknown", "n/a"):
+                o["shipping"] = "unknown"
+            lt = tools.landed(price, o.get("shipping"))
+            if o.get("landed_total") != lt:
+                fixed.append(f"{d.get('model_id')}@{o.get('site')}: landed_total {o.get('landed_total')} -> {lt} "
+                             f"(price {price} + shipping {o.get('shipping')})")
+                o["landed_total"] = lt
+        key = lambda o: (agents.price_floor(o) if agents.price_floor(o) is not None else 1e12,
+                         0 if isinstance(o.get("landed_total"), (int, float)) else 1)
+        stock = sorted([o for o in offers if o.get("in_stock")], key=key)
+        if stock:
+            d["best_offer"] = stock[0]
+            d["other_offers"] = [o for o in sorted(offers, key=key) if o is not stock[0]][:5]
+    if fixed:
+        deals.setdefault("unknowns", []).append(f"code corrected {len(fixed)} total(s)/evidence label(s): " + "; ".join(fixed[:6]))
+    run.emit("orchestrator", "evidence.enforce", corrected=len(fixed), detail=fixed[:12])
+    return fixed
+
+
+def enforce_reviews(reviews):
+    for r in reviews.get("options") or []:
+        if not (isinstance(r.get("rating"), (int, float)) and 1 <= r["rating"] <= 5):
+            r["rating"] = "unknown"
+        if not isinstance(r.get("reviews_count"), int):
+            r["reviews_count"] = "unknown"
+
+
+def research_triggers(run, sc):
+    """Why the evidence is not enough. Each trigger names the specialist that can fix it."""
+    elig = sc["picks"]
+    live = run.req.get("engine", "demo") != "demo"
+    trig = []
+    if len(elig) < 2:
+        trig.append({"target": "deal-hunter", "reason": "insufficient",
+                     "detail": f"only {len(elig)} candidate(s) in stock and within budget - look for cheaper in-stock offers"})
+    elif live and elig and all((p["offer"].get("evidence") in ("snapshot", "estimate")) for p in elig[:3]):
+        trig.append({"target": "deal-hunter", "reason": "stale",
+                     "detail": "finalist prices are a dated snapshot - confirm price, shipping and stock on a retailer page"})
+    unrated = [p for p in elig[:3] if not isinstance(p.get("rating"), (int, float))]
+    if live and unrated:
+        trig.append({"target": "review-analyst", "reason": "unrated",
+                     "detail": "no buyer rating for " + ", ".join(f"{p['brand']} {p['model']}" for p in unrated)})
+    return trig
+
+
+def merge_deals(old, new):
+    by = {d.get("model_id"): d for d in old.get("options") or []}
+    for d in new.get("options") or []:
+        o = by.get(d.get("model_id"))
+        if not o:
+            by[d.get("model_id")] = d
+            continue
+        seen, offers = set(), []
+        for x in [o.get("best_offer")] + (o.get("other_offers") or []) + [d.get("best_offer")] + (d.get("other_offers") or []):
+            if isinstance(x, dict) and (x.get("site"), x.get("price")) not in seen:
+                seen.add((x.get("site"), x.get("price")))
+                offers.append(x)
+        o["best_offer"], o["other_offers"], o["offers_found"] = offers[0], offers[1:], len(offers)
+    old["options"] = list(by.values())
+    old.setdefault("unknowns", []).extend(new.get("unknowns") or [])
+    old.setdefault("actions_taken", []).extend(["research: " + a for a in new.get("actions_taken") or []])
+    return old
+
+
+def merge_reviews(old, new):
+    by = {r.get("model_id"): r for r in old.get("options") or []}
+    for r in new.get("options") or []:
+        if isinstance(r.get("rating"), (int, float)) or r.get("model_id") not in by:
+            by[r.get("model_id")] = r
+    old["options"] = list(by.values())
+    old.setdefault("unknowns", []).extend(new.get("unknowns") or [])
+    return old
+
+
+def research_step(run, triggers, sc, cands):
+    """ONE research step (round): each named specialist gets one call with the web open; they share the run's web budget.
+    Round 1 = code triggers; round 2 (if allowed) = a research request from the recommender."""
+    if not triggers:
+        return False
+    if run.research_rounds >= run.limits["research_rounds"]:
+        run.emit("orchestrator", "research.skip", target=",".join(t["target"] for t in triggers), detail="research rounds used up")
+        return False
+    run.research_rounds += 1
+    done, seen = False, set()
+    for t in triggers:
+        if t["target"] in seen:
+            continue
+        seen.add(t["target"])
+        done = research(run, t["target"], t["detail"], t["reason"], sc, cands) or done
+        run.researched.add(t["target"])
+    return done
+
+
+def research(run, target, detail, reason, sc, cands):
+    """One bounded research call for the named specialist, with the web open and the run's shared web budget."""
+    engine = run.req.get("engine", "demo")
+    if engine != "demo" and (run.req.get("catalog") or "sample") == "sample":
+        run.emit("orchestrator", "research.skip", target=target, reason=reason,
+                 detail="Sample catalog models are fictional: a web search would return prices of OTHER (real) products - skipped")
+        return False
+    if engine == "demo" and target != "deal-hunter":
+        run.emit("orchestrator", "research.skip", target=target, reason=reason, detail="the Demo engine has no simulated web for this agent")
+        return False
+    if run.web_budget["search"] <= 0 and run.web_budget["fetch"] <= 0:
+        run.emit("orchestrator", "research.skip", target=target, reason=reason, detail="the run's web budget is used up")
+        return False
+    ids = [p["model_id"] for p in sc["picks"][:3]] + [n["model_id"] for n in sc["near_misses"][:2]]
+    if target == "review-analyst":
+        ids = [p["model_id"] for p in sc["picks"][:3] if not isinstance(p.get("rating"), (int, float))]
+    finalists = [c for c in cands if c["model_id"] in ids][:3] or cands[:3]
+    run.emit("orchestrator", "fallback.open", reason=reason, agent=target, detail=f"research ({reason}): {detail}; "
+             f"web budget left {run.web_budget}; finalists: " + ", ".join(f"{c['brand']} {c['model']}" for c in finalists))
+    m = mission(run, target, {"candidates": finalists, "research": {"reason": reason, "brief": detail,
+                                                                     "web_budget": dict(run.web_budget)}})
+    res = _call_agent(run, target, m, "research", run.research_rounds, web_open=True)
+    web_calls = sum(1 for r in run.agent_runs if r["call_id"].startswith(target) and r["stage"] == "research"
+                    for t in r["tool_calls"] if t["tool"] in tools.WEB_TOOL_NAMES)
+    if target == "deal-hunter":
+        enforce_offers(run, res, web_calls)
+        merge_deals(run.results["deal-hunter"], res)
+        enforce_offers(run, run.results["deal-hunter"], web_calls)
+        _write(run, "deals.json", run.results["deal-hunter"])
+    elif target == "review-analyst":
+        enforce_reviews(res)
+        merge_reviews(run.results["review-analyst"], res)
+        _write(run, "reviews.json", run.results["review-analyst"])
+    elif target == "product-scout":
+        known = {o["model_id"] for o in run.results["product-scout"].get("options") or []}
+        run.results["product-scout"]["options"] += [o for o in res.get("options") or [] if o.get("model_id") not in known]
+        _write(run, "scout.json", run.results["product-scout"])
+    return True
+
+
+def apply_code_gates(run, rec, sc):
+    """Numbers come from code; the LLM's verdicts/decision may be kept or LOWERED by code, never raised."""
+    order = {"recommended": 0, "acceptable": 1, "not_recommended": 2}
+    code = {p["model_id"]: p for p in sc["picks"]}
+    notes = []
+    for p in rec.get("options") or []:
+        c = code.get(p.get("model_id"))
+        if not c:
+            continue                                  # not eligible in code: the validator will FAIL it
+        if p.get("total_score") != c["total_score"]:
+            notes.append(f"{c['brand']} {c['model']}: score {p.get('total_score')} replaced by code score {c['total_score']}")
+        p["scores"], p["total_score"], p["price_floor"] = c["scores"], c["total_score"], c["price_floor"]
+        if not p.get("fit_to_use"):
+            p["fit_to_use"] = c["fit_to_use"]
+        mv = p.get("verdict") if p.get("verdict") in order else c["verdict"]
+        if order[mv] < order[c["verdict"]]:
+            notes.append(f"{c['brand']} {c['model']}: verdict {mv} lowered to {c['verdict']} ({'; '.join(c['verdict_reasons'])})")
+            mv = c["verdict"]
+        p["verdict"], p["verdict_reasons"] = mv, c["verdict_reasons"]
+        # facts are filled from code (the recommender returns judgement only)
+        p["offer"] = dict(c["offer"])
+        for k in ("brand", "model", "rating", "reviews_count", "reliability"):
+            p[k] = c[k]
+        if p.get("fit_notes"):
+            p["fit_to_use"] = list(c["fit_to_use"]) + [{"check": n, "ok": "note", "evidence": "recommender"} for n in p["fit_notes"] if n]
+    picks = rec.get("options") or []
+    reco = rec.get("recommendation") or {}
+    if picks:
+        top_v = picks[0].get("verdict", "acceptable")
+        if order.get(reco.get("verdict"), 0) < order[top_v]:
+            notes.append(f"recommendation verdict {reco.get('verdict')} lowered to {top_v}")
+        reco["verdict"] = top_v if order.get(reco.get("verdict"), 0) <= order[top_v] else reco.get("verdict")
+        rec["recommendation"] = reco
+    a = rec.get("assessment") if isinstance(rec.get("assessment"), dict) else {}
+    a.setdefault("decision", "accept")
+    if a.get("decision") not in ("accept", "revise", "research_required", "abstain"):
+        a["decision"] = "accept"
+    if a["decision"] == "accept" and (not picks or all(p.get("verdict") == "not_recommended" for p in picks)):
+        notes.append("decision accept lowered to abstain: no pick is worth recommending")
+        a.update(decision="abstain", reason=(a.get("reason") or "") + " | code: no pick is worth recommending")
+    rec["assessment"] = a
+    if not rec.get("alternatives"):
+        rec["alternatives"] = agents.alternatives(sc["near_misses"], run.need["currency"])
+    if notes:
+        rec.setdefault("unknowns", []).append("code gates: " + "; ".join(notes[:6]))
+    run.emit("orchestrator", "gates.apply", decision=a["decision"], target=a.get("target"), notes=notes[:10])
+    return a
+
+
+def _scored(run, budget=None):
+    r = run.results
+    sc = agents.score_all(run.need, budget or run.req["budget"], (r.get("product-scout") or {}).get("options") or [],
+                          (r.get("deal-hunter") or {}).get("options") or [], (r.get("review-analyst") or {}).get("options") or [])
+    sc["budget"] = budget or run.req["budget"]
+    return sc
+
+
 # ------------------------------------------------------------------ workflow
 def orchestrate(run):
     req = run.req
-    run.emit("orchestrator", "start", architecture=req.get("architecture"), engine=req.get("engine"))
+    run.emit("orchestrator", "start", architecture=req.get("architecture"), engine=req.get("engine"),
+             limits=run.limits, cost_estimate=COST_ESTIMATE.get(req.get("engine", "demo")))
     missing, bad, need = intake(run)
     if missing or bad:
         q = ("I need: " + ", ".join(missing) if missing else "") + ("; " if missing and bad else "") + \
@@ -251,13 +552,31 @@ def orchestrate(run):
     _write(run, "need.json", {"budget": req["budget"], "category": need["category"], "must_haves": need["must_haves"]})
     run.emit("orchestrator", "intake.ok", need=need, budget=req["budget"],
              fx=(f"{run.fx['source']} {run.fx['rate_date']}" if run.fx else "unavailable"))
+    gate = feasibility_gate(run) if req.get("architecture") != "solo" else None
+    if gate:
+        run.emit("orchestrator", "gate.ask", **{k: v for k, v in gate.items() if k != "question"}, detail=gate["question"])
+        return _finish(run, {"status": "needs_decision", "question": gate["question"], "gate": gate, "unknowns": [], "rounds_used": 0,
+                             "budget": req["budget"], "need": need},
+                       ["Stopped before spending: " + gate["question"], "No agent was called; cost $0."])
     if req.get("architecture") == "solo":
         return solo(run)
+    try:
+        return _pipeline(run)
+    except BudgetStop as e:
+        run.budget_hit = str(e)
+        run.emit("orchestrator", "limit.budget", detail=f"run limit reached: {e} - assembling what exists")
+        return _assemble(run, run.results, getattr(run, "rounds", 0), stop_note=f"budget: {e}")
 
+
+def _pipeline(run):
+    req = run.req
+    run.rounds = 0
     # 1. scout (everything depends on its candidate list)
     run.emit("orchestrator", "decide.plan", agents=["product-scout", "deal-hunter", "review-analyst", "recommender"],
-             reason="pipeline: scout first; deals and reviews in parallel on its candidates; recommender last")
-    scout = _call_agent(run, "product-scout", mission(run, "product-scout"), "scout")
+             reason="pipeline: scout first; deals and reviews in parallel on its candidates; code scores; recommender judges")
+    # coverage from the free pre-check: models that meet the must-haves AND fit the budget must not be left out
+    scout = _call_agent(run, "product-scout", mission(run, "product-scout", {"coverage": run.coverage} if run.coverage else None), "scout")
+    run.results["product-scout"] = scout
     _write(run, "scout.json", scout)
     cands = [{k: o.get(k) for k in ("model_id", "brand", "model", "category", "specs", "brand_tier")} for o in scout.get("options") or []]
     if scout.get("status") == "needs_input":
@@ -265,7 +584,7 @@ def orchestrate(run):
         return _finish(run, {"status": "needs_input", "question": scout.get("stop_reason")}, ["The scout needs more input: " + str(scout.get("stop_reason"))])
     if not cands:
         run.emit("orchestrator", "decide.stop", reason="no candidate model meets the must-haves - nothing to price")
-        return _assemble(run, {"product-scout": scout}, 0, stop_note="no candidates")
+        return _assemble(run, run.results, 0, stop_note="no candidates")
 
     # 2. deals || reviews (independent of each other)
     run.emit("orchestrator", "decide.fanout", agents=["deal-hunter", "review-analyst"],
@@ -275,35 +594,74 @@ def orchestrate(run):
         fr = ex.submit(_call_agent, run, "review-analyst", mission(run, "review-analyst", {"candidates": cands}), "parallel")
         deals, reviews = fd.result(), fr.result()
     run.emit("orchestrator", "fan_out.done", parallel=True)
+    web0 = sum(1 for r in run.agent_runs if r["agent"] == "deal-hunter" for t in r["tool_calls"] if t["tool"] in tools.WEB_TOOL_NAMES)
+    enforce_offers(run, deals, web0)
+    enforce_reviews(reviews)
+    run.results.update({"deal-hunter": deals, "review-analyst": reviews})
     _write(run, "deals.json", deals)
     _write(run, "reviews.json", reviews)
-    results = {"product-scout": scout, "deal-hunter": deals, "review-analyst": reviews}
+
+    # 3. research step: one bounded, shared web step when the evidence is not enough (empty / insufficient / stale / unrated)
+    sc = _scored(run)
+    if research_step(run, research_triggers(run, sc), sc, cands):
+        sc = _scored(run)
+    deals = run.results["deal-hunter"]
     usable = [d for d in deals.get("options") or []
-              if isinstance((d.get("best_offer") or {}).get("landed_total"), (int, float)) and (d.get("best_offer") or {}).get("in_stock")]
+              if agents.price_floor(d.get("best_offer")) is not None and (d.get("best_offer") or {}).get("in_stock")]
     if not usable:
         run.emit("orchestrator", "decide.stop", reason="no in-stock offer with a known price for any candidate - "
                  "a recommendation would be invented, so the recommender is not called")
-        return _assemble(run, results, 0, stop_note="no usable offers")
+        return _assemble(run, run.results, 0, stop_note="no usable offers")
 
-    # 3. recommender (needs all three). Optional context fault: round-1 Mission carries a wrong (x1.5) budget.
+    # 4. recommender: judgement on code-computed scores. Optional context fault: round-1 Mission carries a wrong (x1.5) budget.
     rec_budget = req["budget"]
     if (req.get("faults") or {}).get("wrong_budget"):
         rec_budget = round(req["budget"] * 1.5)
         run.emit("orchestrator", "fault.injected", agent="recommender",
                  detail=f"round-1 recommender Mission sent with budget {rec_budget} instead of {req['budget']} (context fault)")
-    inputs = {"scout": scout["options"], "deals": deals["options"], "reviews": reviews.get("options") or []}
-    rec = _call_agent(run, "recommender", mission(run, "recommender", inputs, budget=rec_budget), "recommend")
-    results["recommender"] = rec
-    rounds = 0
+
+    def rec_inputs():
+        """Compact Mission for the (most expensive) judgement call: code scores + the facts judgement needs, no raw dumps."""
+        r = run.results
+        keep = {"model_id", "brand", "model", "specs", "brand_tier", "why"}
+        rev_keys = ("model_id", "rating", "reviews_count", "reliability", "notes", "use_pros", "use_cons", "known_defects",
+                    "confidence", "source")
+        return {"scout": [{k: v for k, v in o.items() if k in keep} for o in r["product-scout"]["options"]],
+                "deals": [{"model_id": d.get("model_id"), "best_offer": d.get("best_offer"), "offers_found": d.get("offers_found")}
+                          for d in r["deal-hunter"]["options"]],
+                "reviews": [{k: o.get(k) for k in rev_keys if o.get(k) not in (None, "", [])} for o in r["review-analyst"].get("options") or []],
+                "scored": sc, "research_done": sorted(run.researched)}
+    rec = _call_agent(run, "recommender", mission(run, "recommender", rec_inputs(), budget=rec_budget), "recommend")
+    run.results["recommender"] = rec
     while True:
+        a = apply_code_gates(run, rec, sc)
         _write(run, "recommendation.json", rec)
         ok, lines = run_check(run)
         run.checks = lines
-        run.emit("validator", "check_shop", passed=ok, lines=lines, round=rounds)
-        if ok:
-            run.emit("orchestrator", "decide.finish", reason="validator PASS - picks are evidenced, in budget, in stock and meet the must-haves")
-            break
+        run.emit("validator", "check_shop", passed=ok, lines=lines, round=run.rounds)
         fails = [l[5:] for l in lines if l.startswith("FAIL")]
+        if not ok:
+            a.update(decision="revise", target="recommender", reason="validator FAIL: " + " | ".join(fails))
+        decision, target = a["decision"], a.get("target") or ""
+        run.emit("orchestrator", "assessment", decision=decision, target=target, reason=str(a.get("reason"))[:300])
+        if decision in ("accept", "abstain"):
+            run.emit("orchestrator", "decide.finish", reason=f"{decision}: " + ("validator PASS - picks are evidenced, in budget, "
+                     "in stock and meet the must-haves" if decision == "accept" else str(a.get("reason"))[:200]))
+            break
+        if decision == "research_required" and target in run.researched:
+            run.emit("orchestrator", "decide", agent=target, decision="no repeat research",
+                     why=f"{target} already researched in this run - repeating it would cost money for the same evidence; finishing")
+            break
+        if decision == "research_required" and target in ("deal-hunter", "review-analyst", "product-scout"):
+            if research_step(run, [{"target": target, "reason": "requested",
+                                    "detail": a.get("request") or a.get("reason") or "requested by the recommender"}], sc, cands):
+                sc = _scored(run)
+                run.rounds += 1
+                rec = _call_agent(run, "recommender", mission(run, "recommender", rec_inputs()), "recommend", run.rounds)
+                run.results["recommender"] = rec
+                continue
+            run.emit("orchestrator", "decide", agent=target, decision="no research", why="research not possible - finishing with what exists")
+            break
         if any(f.startswith(("candidates found",)) for f in fails):
             run.emit("orchestrator", "decide.stop", reason="no candidates - nothing for the recommender to fix")
             break
@@ -313,25 +671,36 @@ def orchestrate(run):
             run.emit("orchestrator", "decide", agent="recommender", decision="no re-delegation",
                      why="it already received this exact Mission and failed the same checks")
             break
-        if rounds >= MAX_ROUNDS or run.subagent_calls >= MAX_SUBAGENT_CALLS:
-            run.emit("orchestrator", "limit.rounds", detail=f"max {MAX_ROUNDS} re-delegation rounds / {MAX_SUBAGENT_CALLS} agent calls")
+        if run.rounds >= run.limits["rounds"]:
+            run.emit("orchestrator", "limit.rounds", detail=f"max {run.limits['rounds']} re-delegation rounds")
             break
-        rounds += 1
+        run.rounds += 1
         run.last_mission["recommender"] = key
-        run.emit("orchestrator", "decide.redelegate", agents=["recommender"], round=rounds, reason=reason)
-        run.emit("orchestrator", "re_delegate", agent="recommender", round=rounds, reason=reason)
-        rec = _call_agent(run, "recommender", mission(run, "recommender", inputs, retry_reason=reason), "recommend", rounds)
-        results["recommender"] = rec
-    return _assemble(run, results, rounds)
+        run.emit("orchestrator", "decide.redelegate", agents=["recommender"], round=run.rounds, reason=reason)
+        run.emit("orchestrator", "re_delegate", agent="recommender", round=run.rounds, reason=reason)
+        rec = _call_agent(run, "recommender", mission(run, "recommender", rec_inputs(), retry_reason=reason), "recommend", run.rounds)
+        run.results["recommender"] = rec
+    return _assemble(run, run.results, run.rounds)
 
 
 def solo(run):
-    res = _call_agent(run, "shop-solo", mission(run, "shop-solo"), "solo")
+    try:
+        res = _call_agent(run, "shop-solo", mission(run, "shop-solo"), "solo")
+    except BudgetStop as e:
+        run.budget_hit = str(e)
+        res = {}
     parts = {"product-scout": res.get("scout") or {"options": []}, "deal-hunter": res.get("deals") or {"options": []},
              "review-analyst": res.get("reviews") or {"options": []}, "recommender": res.get("recommendation") or {"options": []}}
     for a, r in parts.items():
         r.setdefault("options", [])
         r.setdefault("unknowns", [])
+    # same code rules as the multi-agent pipeline (post-hoc: solo has no re-delegation loop)
+    web = sum(1 for r in run.agent_runs for t in r["tool_calls"] if t["tool"] in tools.WEB_TOOL_NAMES)
+    enforce_offers(run, parts["deal-hunter"], web)
+    enforce_reviews(parts["review-analyst"])
+    run.results = parts
+    apply_code_gates(run, parts["recommender"], _scored(run))
+    for a, r in parts.items():
         _write(run, FILE_OF[a], r)
     sts = [p.get("status") for p in parts.values()]
     for rec in run.agent_runs:
@@ -348,9 +717,12 @@ def learn(run, results):
     n_off = 0
     for d in (results.get("deal-hunter") or {}).get("options") or []:
         for o in [d.get("best_offer")] + (d.get("other_offers") or []):
-            if not o or o.get("evidence") in ("cache", "snapshot") or not isinstance(o.get("price"), (int, float)):
+            if not o or o.get("evidence") not in ("live", "synthetic") or not isinstance(o.get("price"), (int, float)):
+                continue                      # only first-hand evidence is cached; snapshot/cache/estimate are not re-learned
+            if o.get("evidence") == "synthetic" and run.req.get("engine") != "demo":
                 continue
-            row = {**o, "origin": "demo" if run.req.get("engine") == "demo" else ("web" if o.get("evidence") == "web" else "run")}
+            row = {**o, "shipping": o.get("shipping") if isinstance(o.get("shipping"), (int, float)) else None,
+                   "origin": "demo" if run.req.get("engine") == "demo" else "web"}
             if db.add_offer(d["model_id"], row):
                 n_off += 1
     for s in (results.get("product-scout") or {}).get("options") or []:
@@ -384,12 +756,16 @@ def red_flags(picks, reviews, deals):
             flags.append(f"{name}: POOR reliability reported.")
         if o.get("importer") == "parallel":
             flags.append(f"{name}: parallel import - warranty via the importer, not the official one.")
-        if o.get("evidence") == "web":
-            flags.append(f"{name}: price from the web fallback (listed on the site, not confirmed).")
+        if o.get("evidence") == "live":
+            flags.append(f"{name}: price read on {o.get('site')} during this run (listed, not confirmed at checkout).")
         if o.get("evidence") == "snapshot":
             flags.append(f"{name}: price is a dated catalog snapshot (lowest on Zap at build time) - shipping and stock not verified.")
         if o.get("evidence") == "cache":
             flags.append(f"{name}: price from the 6h cache - re-check before buying.")
+        if o.get("evidence") == "estimate":
+            flags.append(f"{name}: price is an ESTIMATE with no tool result behind it.")
+        if not isinstance(o.get("landed_total"), (int, float)):
+            flags.append(f"{name}: shipping unknown - the total may be higher than {o.get('price')}.")
     return flags
 
 
@@ -419,11 +795,39 @@ def _assemble(run, results, rounds, stop_note=None):
         p["image_source"] = (img.get("image_source") or img.get("site")) if img else None
         p["specs"] = (smap.get(p.get("model_id")) or {}).get("specs")
         p["review"] = rmap.get(p.get("model_id"))
-    status = "success" if ok else ("partial" if picks or deals or scout else "failed")
+    a = rec.get("assessment") if isinstance(rec.get("assessment"), dict) else {}
+    top = picks[0] if picks else {}
+    t_off = top.get("offer") or {}
+    essentials = {"price": isinstance(t_off.get("price"), (int, float)) or isinstance(t_off.get("landed_total"), (int, float)),
+                  "shipping": isinstance(t_off.get("landed_total"), (int, float)), "stock": t_off.get("in_stock") is True,
+                  "source url": bool(t_off.get("url")), "evidence": t_off.get("evidence") not in (None, "", "estimate")}
+    missing_ess = [k for k, v in essentials.items() if not v]
+    if run.budget_hit:
+        status, why = "partial", f"run limit reached ({run.budget_hit})"
+    elif not picks:
+        status, why = ("no_recommendation" if scout else "failed"), (stop_note or "no pick qualifies")
+    elif not ok:
+        status, why = "partial", "validator FAIL"
+    elif a.get("decision") == "abstain" or top.get("verdict") == "not_recommended":
+        status, why = "no_recommendation", "nothing worth recommending: " + str(a.get("reason") or "")[:400]
+    elif missing_ess:
+        status, why = "partial", "essential field unknown for #1: " + ", ".join(missing_ess)
+    else:
+        status, why = "success", "all essential fields known and validated"
+    label = {"recommended": "Recommended", "acceptable": "Best available, with caveats",
+             "not_recommended": "Best available - NOT recommended"}.get(top.get("verdict"), "No recommendation")
     learn(run, results)
     stats_now = db.summary()["stats"]
     cache = {k: stats_now.get(k, 0) - run.db_before.get(k, 0) for k in ("cache_hits", "cache_misses")}
-    final = {"status": status, "need": run.need, "budget": run.req["budget"], "picks": picks[:3],
+    ev_count = {}
+    for p in picks[:3]:
+        e = (p.get("offer") or {}).get("evidence") or "unknown"
+        ev_count[e] = ev_count.get(e, 0) + 1
+    final = {"status": status, "status_reason": why, "decision": {"label": label, "verdict": top.get("verdict"),
+             "assessment": a, "missing_essentials": missing_ess}, "alternatives": rec.get("alternatives") or [],
+             "evidence_classes": ev_count, "limits": run.limits, "budget_hit": run.budget_hit,
+             "research_rounds": run.research_rounds, "web_budget_left": dict(run.web_budget),
+             "need": run.need, "budget": run.req["budget"], "picks": picks[:3],
              "recommendation": rec.get("recommendation"), "check_report": "pass" if ok else
              ("fail: " + "; ".join(l[5:] for l in run.checks if l.startswith("FAIL")) if run.checks else f"not validated ({stop_note})"),
              "warnings": [l[5:] for l in run.checks if l.startswith("WARN")],
@@ -435,18 +839,23 @@ def _assemble(run, results, rounds, stop_note=None):
                         "must_haves": len(scout), "priced": len(deals),
                         "eligible": max(len(picks), len(deals) - len(rec.get("rejected") or [])), "picks": len(picks[:3])}}
     cur = run.need["currency"]
-    lines = [f"Status: {status.upper()} - {len(scout)} candidate(s), {len(deals)} priced, {rounds} re-delegation round(s), "
-             f"{run.subagent_calls} agent calls, {run.metrics['tool_calls']} tool calls."]
+    lines = [f"Status: {status.upper()} ({why}) - {len(scout)} candidate(s), {len(deals)} priced, {rounds} re-delegation round(s), "
+             f"{run.research_rounds} research round(s), {run.subagent_calls} agent calls, {run.metrics['tool_calls']} tool calls."]
     if picks:
         p = picks[0]
         o = p.get("offer") or {}
-        lines.append(f"Recommended: {p.get('brand')} {p.get('model')} - {o.get('landed_total')} {cur} at {o.get('site')} "
+        tot = o.get("landed_total") if isinstance(o.get("landed_total"), (int, float)) else f"{o.get('price')} + unknown shipping"
+        lines.append(f"{label}: {p.get('brand')} {p.get('model')} - {tot} {cur} at {o.get('site')} [{o.get('evidence')}] "
                      f"({o.get('seller') or ''}), rating {p.get('rating')}, reliability {p.get('reliability')}.")
         for q in picks[1:3]:
-            lines.append(f"Alternative #{q.get('rank')}: {q.get('brand')} {q.get('model')} - {(q.get('offer') or {}).get('landed_total')} {cur} "
+            qo = q.get("offer") or {}
+            qt = qo.get("landed_total") if isinstance(qo.get("landed_total"), (int, float)) else f"{qo.get('price')} + unknown shipping"
+            lines.append(f"Alternative #{q.get('rank')}: {q.get('brand')} {q.get('model')} - {qt} {cur} "
                          f"at {(q.get('offer') or {}).get('site')}.")
     else:
         lines.append("No recommendation: " + (stop_note or "no pick passed the checks") + ".")
+    for alt in (rec.get("alternatives") or [])[:1]:
+        lines.append(f"Worth considering: {alt.get('brand')} {alt.get('model')} at {alt.get('price')} {cur} - {alt.get('why_better')}.")
     lines.append(f"Validator: {final['check_report']}.")
     if final["red_flags"]:
         lines.append("Red flags: " + " ".join(final["red_flags"])[:240])
@@ -469,6 +878,9 @@ def _finish(run, final, summary, results=None):
     final["cost_without_cache_usd"] = m["cost_without_cache_usd"] if any_cost else None
     final["cache_read_tokens"] = m["cache_read_tokens"] if any_cost else None
     final["cost_incomplete"] = bool(any_cost and not m["tokens_known"])   # an agent failed before reporting usage
+    final["cost_estimate"] = COST_ESTIMATE.get(run.req.get("engine", "demo"))
+    if run.subagent_calls == 0:
+        final["cost_usd"] = 0.0
     run.final = final
     run.status = final["status"]
     _write(run, "final.json", final)

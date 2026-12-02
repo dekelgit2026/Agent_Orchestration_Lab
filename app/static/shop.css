@@ -115,3 +115,18 @@ table.cmpt details summary{cursor:pointer} table.cmpt details ul{margin:4px 0 0;
 .sanity ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .sanity li.ok{color:#b9f3bb} .sanity li.no{color:#ffb3b3;font-weight:600} .sanity li.meh{color:#ffd28a}
 .sanity p{margin:10px 0 0;color:var(--muted)}
+
+/* V2: decision banner, verdict badges, feasibility gate */
+.decision{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;border:1px solid var(--line);border-left-width:5px;border-radius:12px;padding:10px 14px;margin:0 0 12px;background:rgba(255,255,255,.03)}
+.decision small{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+.decision>div:first-child b{font-size:17px;display:block;margin:2px 0}
+.decision>div:first-child{flex:1 1 320px}.decision .dalts{flex:1 1 360px}.decision .dalts b{font-size:13.5px}
+.decision>div:first-child span{font-size:12.5px;color:var(--muted)}
+.decision.d-rec{border-left-color:#7ee081}.decision.d-ok{border-left-color:#ffb547}.decision.d-no{border-left-color:#ff6b6b}
+.decision .dalts{font-size:13px}.decision .dalts>div{margin:5px 0;line-height:1.45}
+.pcard .badge.v-ok{background:#ffb547;color:#241a00}.pcard .badge.v-no{background:#ff6b6b;color:#2a0505}
+.pcard.top.v-no{border-color:#ff6b6b}.pcard.top.v-ok{border-color:#ffb547}
+.vtag{font-size:11.5px;padding:1px 7px;border-radius:9px;border:1px solid var(--line)}
+.vtag.v-rec{color:#b9f3bb;border-color:rgba(126,224,129,.4)}.vtag.v-ok{color:#ffd28a;border-color:rgba(255,181,71,.4)}.vtag.v-no{color:#ffb0b0;border-color:rgba(255,107,107,.45)}
+.price em.warnt{font-style:normal;font-size:11px}
+.opt.gate{border-color:var(--warn)}.gatebtns{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 6px}

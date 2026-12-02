@@ -59,6 +59,14 @@ App.evText = e => {
     case "start": return `Run started: ${e.architecture === "solo" ? "single agent" : "orchestrator + 4 agents (pipeline)"}, engine ${esc(e.engine)}`;
     case "intake.ok": return `Intake complete: ${esc(e.need.category)}, ${(e.need.must_haves || []).length} must-have(s), budget ${fmt(e.budget)}; FX ${esc(e.fx)}`;
     case "intake.needs_input": return "Intake stopped - missing: " + esc((e.missing || []).concat(e.problems || []).join(", "));
+    case "gate.ask": return `✋ Feasibility gate (code, $0): ${esc(e.detail)}`;
+    case "evidence.enforce": return e.corrected ? `Evidence rules (code): corrected ${e.corrected} total(s)/label(s)` : "Evidence rules (code): all totals and evidence labels consistent";
+    case "gates.apply": return `Code gates: decision ${esc(e.decision)}${e.target ? " → " + esc(e.target) : ""}${(e.notes || []).length ? " · " + esc(e.notes.join("; ")).slice(0, 160) : ""}`;
+    case "assessment": return `Assessment: ${esc(e.decision)}${e.target ? " → " + esc(e.target) : ""} - ${esc(e.reason || "").slice(0, 140)}`;
+    case "research.skip": return `Research skipped (${esc(e.target || "")}): ${esc(e.detail)}`;
+    case "output.repair": return `Invalid contract JSON - repair turn ${e.ok ? "succeeded" : "failed"}`;
+    case "output.salvaged": return `♻ ${esc(e.detail)}`;
+    case "limit.budget": case "limit.cost": return `⛔ ${esc(e.detail)}`;
     case "budget.split": return "Budget split " + Object.entries(e.split).map(([x, v]) => `${x.split("-")[0]} ${fmt(v)}`).join(" · ");
     case "delegate": return `Delegated to <b>${esc(e.agent)}</b> (${esc(e.stage)}${e.round ? ", round " + e.round : ""})`;
     case "tool.call": return `${e.ok ? "✓" : "✗"} <b>${esc(e.tool)}</b> ${esc(Object.values(a).join(", "))} → ${esc(e.detail)}`;
@@ -178,10 +186,7 @@ function setCard(id, status, meta, running) {
 }
 
 /* ---------------- run */
-$("runBtn").onclick = async () => {
-  const f = formFields();
-  const body = {preset: JSON.stringify(f) === App.state.presetSig ? App.state.preset : "custom",
-                architecture: App.state.arch, engine: App.state.engine, ...f};
+async function startRun(body) {
   $("runBtn").disabled = true; $("runBtn").textContent = "Running...";
   const r = await fetch("/api/runs", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const j = await r.json();
@@ -194,6 +199,26 @@ $("runBtn").onclick = async () => {
   App.storeRun = j.id;
   $("storeBox").innerHTML = `<div class="empty pulse">Run ${esc(j.id)} is in progress - its result appears here when the agents finish.</div>`;
   poll(0);
+}
+/* re-run the shown request with changes: {proceed:true} or {budget:N} (used by the feasibility gate and alternatives) */
+App.rerun = async (runId, changes) => {
+  const s = (App.current && App.current.id === runId) ? App.current : await App.fetchRun(runId);
+  const req = {...(s.request || {}), ...changes, preset: "custom"};
+  delete req.id;
+  if (document.body.classList.contains("solo")) {     // storefront window: start the run, then show it here
+    const r = await fetch("/api/runs", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(req)});
+    const j = await r.json();
+    if (!r.ok) { alert(j.error); return; }
+    window.location.href = `/?view=store&run=${encodeURIComponent(j.id)}&solo=1`;
+    return;
+  }
+  startRun(req);
+};
+$("runBtn").onclick = async () => {
+  const f = formFields();
+  const body = {preset: JSON.stringify(f) === App.state.presetSig ? App.state.preset : "custom",
+                architecture: App.state.arch, engine: App.state.engine, ...f};
+  return startRun(body);
 };
 
 async function poll(since) {
@@ -275,36 +300,62 @@ function ring(v) {
 }
 
 function renderPlan(f, box, req) {
+  const num = v => typeof v === "number" ? v : null;
   const cur = (f.need || {}).currency || "ILS";
   const eng = (req && req.engine) || f.engine || "?";
   const engName = {demo: "Demo engine (scripted, no API key)", api: "Claude API (live model)", "claude-code": "Claude Code (live model)"}[eng] || eng;
   const strip = req ? `<div class="runstrip"><span class="chip">run ${esc(req.id || "")}</span><span class="chip eng-${esc(eng)}">${esc(engName)}</span>
       <span class="chip">catalog: ${req.catalog === "real" ? "real snapshot" : "sample (synthetic)"}</span><span class="chip">case ${esc(req.preset || "custom")}</span>
-      ${f.cost_usd != null ? `<span class="chip">cost $${f.cost_usd}</span>` : ""}</div>` : "";
+      ${f.cost_usd != null ? `<span class="chip">cost $${f.cost_usd}</span>` : ""}${f.cost_estimate ? `<span class="chip" title="estimate per run for this engine">est. ${esc(f.cost_estimate)}</span>` : ""}</div>` : "";
   if (f.status === "needs_input") {
     box.innerHTML = `<div class="opt" style="border-color:var(--warn)"><h3>❓ The orchestrator needs more information</h3><p>${esc(f.question)}</p><p class="muted">No agent was called and no tool was used.</p></div>`;
     return;
   }
+  if (f.status === "needs_decision") {
+    const g = f.gate || {}, rid = esc((req && req.id) || "");
+    box.innerHTML = strip + `<div class="opt gate"><h3>✋ Before spending anything: this request is barely satisfiable</h3><p>${esc(f.question)}</p>
+      <table class="cmpt" style="max-width:560px"><thead><tr><th>Cheapest models that meet your must-haves</th><th>Price (${cur})</th></tr></thead><tbody>
+      ${(g.cheapest || []).map(c => `<tr><td>${esc(c.brand)} ${esc(c.model)}</td><td class="${c.price <= f.budget ? "win" : ""}">${fmt(c.price)}</td></tr>`).join("")}</tbody></table>
+      <div class="gatebtns">${g.suggest_budget ? `<button class="btn primary" onclick="App.rerun('${rid}',{budget:${g.suggest_budget}})">Raise budget to ${fmt(g.suggest_budget)} ${cur}</button>` : ""}
+      <button class="btn" onclick="App.rerun('${rid}',{proceed:true})">Continue anyway with ${fmt(f.budget)} ${cur}</button>
+      <button class="btn" onclick="App.show('console')">Edit must-haves</button></div>
+      <p class="muted">Checked by code against the catalog: no agent was called, no web search, cost $0.</p></div>`;
+    return;
+  }
   const picks = f.picks || [], need = f.need || {}, fn = f.funnel || {};
+  const dec = f.decision || {};
+  const VERD = {recommended: ["RECOMMENDED", "v-rec"], acceptable: ["BEST AVAILABLE", "v-ok"], not_recommended: ["NOT RECOMMENDED", "v-no"]};
+  const floorOf = o => num(o.landed_total) ?? num(o.price);
+  const EV = {synthetic: ["synthetic lab data", "warnt"], snapshot: ["dated snapshot", "warnt"], cache: ["cache (earlier run)", "warnt"],
+              live: ["read live this run", "good"], estimate: ["ESTIMATE - no source", "bad"]};
+  function decisionBanner() {
+    const v = dec.verdict, cls = v === "recommended" ? "d-rec" : v === "acceptable" ? "d-ok" : "d-no";
+    const alts = (f.alternatives || []).slice(0, 2), rid = esc((req && req.id) || "");
+    return `<div class="decision ${cls}"><div><small>Decision</small><b>${esc(dec.label || "No recommendation")}</b>
+      <span>${esc(f.status_reason || "")}</span></div>
+      ${alts.length && v !== "recommended" ? `<div class="dalts"><small>Worth considering instead</small>${alts.map(a => `<div><b>${esc(a.brand)} ${esc(a.model)}</b> · ${fmt(a.price)} ${cur}
+        <span class="muted">${esc(a.why_better || "")}</span>${rid ? ` <button class="btn sm" onclick="App.rerun('${rid}',{budget:${Math.ceil((a.price || 0) / 100) * 100}})">Run with ${fmt(Math.ceil((a.price || 0) / 100) * 100)}</button>` : ""}</div>`).join("")}</div>` : ""}</div>`;
+  }
   const step = (n, l, note) => `<div class="st"><small>${l}</small><b>${n ?? "-"}</b>${note ? `<em>${note}</em>` : ""}</div>`;
   let h = strip + `<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:17px;text-transform:capitalize">${esc(need.category || "")}</b>
       <span class="muted">${esc(need.query || "")}</span><span class="chip">budget ${fmt(f.budget)} ${cur}</span>
       ${(need.must_haves || []).map(m => `<span class="chip">${esc(m.key)} ${esc(m.op)} ${esc(Array.isArray(m.value) ? m.value.join("-") : m.value)}</span>`).join("")}
       <span class="pill ${f.check_report === "pass" ? "pass" : "fail"}" style="margin-left:auto">validator ${f.check_report === "pass" ? "PASS" : "FAIL"}</span></div>
+    ${decisionBanner()}
     <div class="funnel">${step(fn.scanned, "models scanned", "scout")}<span class="ar">›</span>${step(fn.must_haves, "meet must-haves", "scout")}<span class="ar">›</span>${step(fn.priced, "priced in Israel", "deal hunter")}<span class="ar">›</span>${step(fn.eligible, "in budget + stock", "recommender")}<span class="ar">›</span>${step(fn.picks, "top picks", f.cache ? `cache ${f.cache.cache_hits}/${f.cache.cache_hits + f.cache.cache_misses}` : "")}</div>`;
 
-  const num = v => typeof v === "number" ? v : null;
   const flagsOf = p => (f.red_flags || []).filter(x => x.includes(p.model));
   const card = (p, i) => {
     const o = p.offer || {}, r = p.review || {}, top = i === 0;
     const media = p.image_url
       ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('photo');this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')">`
       : illus(need.category, p.brand);
-    const d = top || num(o.landed_total) === null || num((picks[0].offer || {}).landed_total) === null ? null : o.landed_total - picks[0].offer.landed_total;
-    return `<div class="pcard ${top ? "top" : ""}"><div class="media ${p.image_url ? "photo" : ""}">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}
+    const d = top || floorOf(o) === null || floorOf(picks[0].offer || {}) === null ? null : floorOf(o) - floorOf(picks[0].offer);
+    const vb = VERD[p.verdict] || ["#" + p.rank, ""];
+    return `<div class="pcard ${top ? "top" : ""} ${vb[1]}"><div class="media ${p.image_url ? "photo" : ""}">${media}<span class="badge ${vb[1]}">${top ? vb[0] : "#" + p.rank + " · " + vb[0].toLowerCase()}</span>${ring(p.total_score)}
         <span class="imgsrc">${p.image_url ? "photo: " + esc(p.image_source || "retailer") : "illustration"}</span></div>
       <div class="body"><div class="brand">${esc(p.brand)}</div><h3 title="${esc(p.model)}">${esc(p.model)}</h3>
-        <div class="price"><b>${fmt(o.landed_total)}</b><span>${cur}</span>${d !== null ? `<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${fmt(d)} vs #1</span>` : ""}</div>
+        <div class="price"><b>${fmt(floorOf(o))}</b><span>${cur}${num(o.landed_total) === null ? ' <em class="warnt" title="shipping not stated - the total may be higher">+ shipping?</em>' : ""}</span>${d !== null ? `<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${fmt(d)} vs #1</span>` : ""}</div>
         <div>${stars(p.rating)}${r.reviews_count ? ` <span class="muted" style="font-size:12px">(${r.reviews_count})</span>` : ""}</div>
         ${p.why ? `<div class="why" title="${esc(p.why)}">${esc(p.why)}</div>` : ""}
         <div class="cta">${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">View at ${esc(o.site)}</a>` : ""}</div>
@@ -322,16 +373,18 @@ function renderPlan(f, box, req) {
     const specKeys = [...new Set(cols.flatMap(c => Object.keys(c.p.specs || {})))];
     let t = `<table class="cmpt"><thead><tr><th></th>${cols.map((c, i) => `<th class="${i === 0 ? "rec" : ""}">${i === 0 ? "★ " : "#" + c.p.rank + " "}${esc(c.p.brand)} ${esc(c.p.model)}</th>`).join("")}</tr></thead><tbody>`;
     t += `<tr class="grp"><th colspan="${cols.length + 1}">Decision</th></tr>`;
+    t += row("Verdict", cols.map(c => c.p.verdict), v => VERD[v] ? `<span class="vtag ${VERD[v][1]}">${VERD[v][0].toLowerCase()}</span>` : txt(v));
+    t += row("Fit to your use", cols.map(c => c.p.fit_to_use || []), v => v.length ? v.map(x => `<div>${x.ok === true ? '<span class="good">✓</span>' : x.ok === false ? '<span class="bad">✗</span>' : x.ok === "note" ? '<span class="muted" title="recommender note">•</span>' : '<span class="unknown">?</span>'} ${esc(x.check)}</div>`).join("") : '<span class="muted">no use-specific checks</span>');
     t += row("Total score /10", cols.map(c => num(c.p.total_score)), v => v === null ? txt() : `<b>${v}</b>`, true);
     ["price", "value", "rating", "brand"].forEach(k => t += row(`&nbsp;&nbsp;${k} score`, cols.map(c => num((c.p.scores || {})[k])), v => v === null ? txt() : `<span class="mini"><i style="width:${Math.max(0, Math.min(10, v)) * 10}%"></i></span>${v}`, true));
-    t += row(`Price (${cur})`, cols.map(c => num(c.o.landed_total)), v => v === null ? txt() : fmt(v), false);
+    t += row(`Price (${cur})`, cols.map(c => floorOf(c.o)), (v, i) => v === null ? txt() : fmt(v) + (num(cols[i].o.landed_total) === null ? ' <span class="warnt">+ shipping?</span>' : ""), false);
     t += row("Buyer rating", cols.map(c => num(c.p.rating)), (v, i) => v === null ? '<span class="unknown">no rating</span>' : `${v} ★ ${cols[i].r.reviews_count ? `<span class="muted">(${cols[i].r.reviews_count})</span>` : ""}`, true);
     t += row("Reliability", cols.map(c => c.p.reliability), txt);
     t += `<tr class="grp"><th colspan="${cols.length + 1}">Offer evidence</th></tr>`;
     t += row("Store", cols.map(c => c.o.site), (v, i) => `${txt(v)}${cols[i].o.seller ? `<div class="muted">${esc(cols[i].o.seller)}</div>` : ""}`);
     t += row("Stock / delivery", cols.map(c => c), c => `${c.o.in_stock ? "in stock" : '<span class="bad">out of stock</span>'} · ${unk(c.o.delivery_days) ? '<span class="unknown">? days</span>' : esc(c.o.delivery_days) + " days"}`);
     t += row("Importer / warranty", cols.map(c => c), c => `${c.o.importer === "parallel" ? '<span class="bad">parallel</span>' : txt(c.o.importer)} · ${txt(c.o.warranty)}`);
-    t += row("Price source", cols.map(c => c.o.evidence), v => v === "connector" ? "connector (live)" : v === "snapshot" ? '<span class="warnt">dated snapshot</span>' : v === "web" ? '<span class="warnt">web search</span>' : v === "cache" ? '<span class="warnt">cache</span>' : txt(v));
+    t += row("Price evidence", cols.map(c => c.o.evidence), v => EV[v] ? `<span class="${EV[v][1]}">${EV[v][0]}</span>` : txt(v));
     t += row("Offers found by agent", cols.map(c => (c.p.all_offers || []).length || null), v => v === null ? txt() : v, true);
     if (specKeys.length) {
       t += `<tr class="grp"><th colspan="${cols.length + 1}">Specs</th></tr>`;
@@ -346,24 +399,28 @@ function renderPlan(f, box, req) {
   /* is the agents' output self-consistent? deterministic checks the viewer can read at a glance */
   const sanity = () => {
     if (!picks.length) return "";
-    const p0 = picks[0], sc = picks.map(p => num(p.total_score) ?? -1), prices = picks.map(p => num((p.offer || {}).landed_total));
+    const p0 = picks[0], sc = picks.map(p => num(p.total_score) ?? -1), prices = picks.map(p => floorOf(p.offer || {}));
     const checks = [];
     const ok = (good, text) => checks.push(`<li class="${good === true ? "ok" : good === false ? "no" : "meh"}">${good === true ? "✓" : good === false ? "✗" : "!"} ${text}</li>`);
     ok(f.check_report === "pass", `Validator ${f.check_report === "pass" ? "PASS" : "FAIL"} (prices copied from deal-hunter offers, must-haves, budget)`);
-    ok(sc[0] >= Math.max(...sc), sc[0] >= Math.max(...sc) ? "Recommended pick has the highest total score" : "Recommended pick is NOT the highest score - check the reason");
+    const vOrder = {recommended: 0, acceptable: 1, not_recommended: 2};
+    const sameV = picks.filter(p => p.verdict === p0.verdict).map(p => num(p.total_score) ?? -1);
+    ok(sc[0] >= Math.max(...sameV), sc[0] >= Math.max(...sameV) ? "#1 has the highest score among picks with the same verdict" : "#1 is NOT the highest score in its verdict group - check the reason");
+    if (p0.verdict) ok(p0.verdict === "recommended" ? true : p0.verdict === "acceptable" ? null : false, `#1 verdict: ${p0.verdict.replace("_", " ")}${(p0.verdict_reasons || []).length ? " - " + p0.verdict_reasons.join("; ") : ""}`);
+    if (picks.some(p => num((p.offer || {}).landed_total) === null)) ok(null, "Shipping unknown for some picks - totals may be higher than shown");
     ok(prices.every(v => v === null || v <= f.budget), `All picks within budget (${fmt(f.budget)} ${cur})`);
     const rated = picks.filter(p => num(p.rating) !== null).length;
     ok(rated === picks.length ? true : rated ? null : null, rated === picks.length ? "All picks have a buyer rating" : `${picks.length - rated} of ${picks.length} picks have no buyer rating - rating score counts as 0`);
     const reason = ((f.recommendation || {}).reason || "");
     if (/among rated/.test(reason) && num(p0.rating) === null) ok(false, "Reason says 'among rated' but the recommended pick has no rating - wording does not match the data");
     const ev = new Set(picks.map(p => (p.offer || {}).evidence));
-    if (ev.has("snapshot") || ev.has("web") || ev.has("cache")) ok(null, `Prices are not all live (${[...ev].join(", ")}) - verify at the store`);
+    if ([...ev].some(e => e !== "live")) ok(ev.has("estimate") ? false : null, `Price evidence: ${[...ev].map(e => EV[e] ? EV[e][0] : e).join(", ")} - verify at the store`);
     if (f.engine === "demo" || /demo/.test(f.engine || "")) ok(null, "Demo engine: scripted agent policies, not a model");
     return `<div class="sanity"><h4>Can you trust this result?</h4><ul>${checks.join("")}</ul>${reason ? `<p><b>Recommender:</b> ${esc(reason)}</p>` : ""}</div>`;
   };
 
   h += picks.length ? `<div class="shelf">${picks.map(card).join("")}</div><div class="cmpwrap"><div class="cmpscroll">${compare()}</div>${sanity()}</div>`
-                    : `<div class="opt bad"><h3>No recommendation</h3><p class="muted">${esc((f.summary || [])[1] || "")}</p></div>`;
+                    : `<div class="opt bad"><h3>No recommendation</h3><p class="muted">${esc((f.summary || [])[1] || "")}</p>${(f.alternatives || []).length ? `<p>Worth considering: ${(f.alternatives || []).map(a => esc(a.brand + " " + a.model + " at " + fmt(a.price) + " " + cur)).join(" · ")}</p>` : ""}</div>`;
   if (f.recommendation && (f.recommendation.trade_offs || []).length)
     h += `<div class="opt" style="margin-top:14px"><h3>Trade-offs vs the recommendation</h3><ul class="unk">${f.recommendation.trade_offs.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
   if ((f.manual_links || []).length) h += `<div class="opt" style="margin-top:14px"><h3>↗ Check yourself - sites the agents do not search</h3><div class="manual">${f.manual_links.map(l => { const [name, ...rest] = l.label.split(" - "); return `<a href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(name)}</b><span>${esc(rest.join(" - "))}</span></a>`; }).join("")}</div></div>`;
@@ -379,11 +436,11 @@ function renderPlan(f, box, req) {
 /* ---------------- storefront page / window */
 function renderCompact(f, box) {
   const p = (f.picks || [])[0];
-  box.innerHTML = f.status === "needs_input"
-    ? `<div class="opt" style="border-color:var(--warn)"><h3>❓ Needs input</h3><p>${esc(f.question)}</p></div>`
+  box.innerHTML = f.status === "needs_input" || f.status === "needs_decision"
+    ? `<div class="opt" style="border-color:var(--warn)"><h3>${f.status === "needs_decision" ? "✋ Your decision before spending" : "❓ Needs input"}</h3><p>${esc(f.question)}</p>${f.status === "needs_decision" ? `<button class="btn primary" onclick="App.show('store')">Open options</button>` : ""}</div>`
     : `<div class="opt" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px">
-        <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.1em">${p ? "Recommended" : "No recommendation"}</div>
-        <h3 style="margin:4px 0">${p ? esc(p.brand + " " + p.model) + " · " + fmt((p.offer || {}).landed_total) + " ILS at " + esc((p.offer || {}).site) : esc((f.summary || [])[1] || "")}</h3>
+        <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.1em">${esc((f.decision || {}).label || (p ? "Recommended" : "No recommendation"))}</div>
+        <h3 style="margin:4px 0">${p ? esc(p.brand + " " + p.model) + " · " + fmt((p.offer || {}).landed_total ?? (p.offer || {}).price) + " ILS at " + esc((p.offer || {}).site) : esc((f.summary || [])[1] || "")}</h3>
         <div class="muted" style="font-size:12.5px">${(f.picks || []).length} pick(s) · validator ${f.check_report === "pass" ? "PASS" : "FAIL"} · ${(f.red_flags || []).length} red flag(s)</div></div>
         <button class="btn primary" onclick="App.show('store')">Open storefront</button>
         <button class="btn" onclick="App.openStoreWindow()">New window ↗</button></div>`;
