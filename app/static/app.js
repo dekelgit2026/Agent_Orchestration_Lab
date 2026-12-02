@@ -286,30 +286,76 @@ function renderPlan(f, box) {
       <span class="pill ${f.check_report === "pass" ? "pass" : "fail"}" style="margin-left:auto">validator ${f.check_report === "pass" ? "PASS" : "FAIL"}</span></div>
     <div class="funnel">${step(fn.scanned, "models scanned", "scout")}<span class="ar">›</span>${step(fn.must_haves, "meet must-haves", "scout")}<span class="ar">›</span>${step(fn.priced, "priced in Israel", "deal hunter")}<span class="ar">›</span>${step(fn.eligible, "in budget + stock", "recommender")}<span class="ar">›</span>${step(fn.picks, "top picks", f.cache ? `cache ${f.cache.cache_hits}/${f.cache.cache_hits + f.cache.cache_misses}` : "")}</div>`;
 
+  const num = v => typeof v === "number" ? v : null;
+  const flagsOf = p => (f.red_flags || []).filter(x => x.includes(p.model));
   const card = (p, i) => {
     const o = p.offer || {}, r = p.review || {}, top = i === 0;
-    const offers = (p.all_offers || []).filter(x => typeof x.landed_total === "number");
-    const max = Math.max(...offers.map(x => x.landed_total), 1);
     const media = p.image_url
-      ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('photo');this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')"><span class="imgsrc">photo: ${esc(p.image_source || "retailer")}</span>`
-      : `${illus(need.category, p.brand)}<span class="imgsrc">illustration - sample model has no photo (use Real snapshot / R1-R3)</span>`;
-    const rel = p.reliability === "poor" ? "bad" : p.reliability === "good" ? "good" : "warn";
-    return `<div class="pcard ${top ? "top" : ""}"><div class="media ${p.image_url ? "photo" : ""}">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}</div>
-      <div class="body"><div class="brand">${esc(p.brand)}</div><h3>${esc(p.model)}</h3>
-        <div class="price"><b>${fmt(o.landed_total)}</b><span>${cur} landed${o.shipping ? ` (incl. ${fmt(o.shipping)} shipping)` : ""}</span></div>
-        <div>${stars(p.rating)}${r.reviews_count ? ` <span class="muted" style="font-size:12px">(${r.reviews_count} reviews)</span>` : ""}</div>
-        <div class="chips"><span class="chip store">${esc(o.site)}</span><span class="chip ${rel}">reliability ${esc(p.reliability)}</span>
-          <span class="chip ${o.in_stock ? "good" : "bad"}">${o.in_stock ? "in stock" : "out of stock"}</span><span class="chip">${esc(o.delivery_days ?? "?")} days</span>
-          ${o.importer === "parallel" ? '<span class="chip warn">parallel import</span>' : '<span class="chip">official importer</span>'}
-          ${o.evidence === "web" ? '<span class="chip warn">web price</span>' : ""}${o.evidence === "cache" ? '<span class="chip warn">cached price</span>' : ""}</div>
-        <div class="scores">${["price", "value", "rating", "brand"].map(k => `<div class="sbar"><span>${k}</span><i><b style="width:${Math.max(0, Math.min(10, (p.scores || {})[k] || 0)) * 10}%"></b></i><em>${(p.scores || {})[k] ?? "-"}</em></div>`).join("")}</div>
-        ${offers.length ? `<div class="cmp"><div class="muted" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px">Price by store</div>${offers.map(x => `<div class="row ${x.site === o.site && x.landed_total === o.landed_total ? "best" : ""} ${x.in_stock ? "" : "out"}"><span>${esc(x.site)}</span><i><b style="width:${(x.landed_total / max * 100).toFixed(0)}%"></b></i><em>${fmt(x.landed_total)}</em></div>`).join("")}</div>` : ""}
-        ${p.why ? `<div class="why">${top ? "<b>Why:</b> " : ""}${esc(p.why)}</div>` : ""}
-        <div class="cta">${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">View at ${esc(o.site)}</a>` : ""}<a class="ghost" href="#" onclick="this.closest('.pcard').querySelector('details').open^=1;return false">Specs</a></div>
-        <details><summary class="muted" style="font-size:11.5px;cursor:pointer">Specs</summary><div class="chips" style="margin-top:6px">${Object.entries(p.specs || {}).map(([k, v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`).join("")}</div></details>
+      ? `<img src="${esc(p.image_url)}" alt="${esc(p.brand)} ${esc(p.model)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('photo');this.outerHTML=decodeURIComponent('${encodeURIComponent(illus(need.category, p.brand))}')">`
+      : illus(need.category, p.brand);
+    const d = top || num(o.landed_total) === null || num((picks[0].offer || {}).landed_total) === null ? null : o.landed_total - picks[0].offer.landed_total;
+    return `<div class="pcard ${top ? "top" : ""}"><div class="media ${p.image_url ? "photo" : ""}">${media}<span class="badge">${top ? "RECOMMENDED" : "#" + p.rank}</span>${ring(p.total_score)}
+        <span class="imgsrc">${p.image_url ? "photo: " + esc(p.image_source || "retailer") : "illustration"}</span></div>
+      <div class="body"><div class="brand">${esc(p.brand)}</div><h3 title="${esc(p.model)}">${esc(p.model)}</h3>
+        <div class="price"><b>${fmt(o.landed_total)}</b><span>${cur}</span>${d !== null ? `<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${fmt(d)} vs #1</span>` : ""}</div>
+        <div>${stars(p.rating)}${r.reviews_count ? ` <span class="muted" style="font-size:12px">(${r.reviews_count})</span>` : ""}</div>
+        ${p.why ? `<div class="why" title="${esc(p.why)}">${esc(p.why)}</div>` : ""}
+        <div class="cta">${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">View at ${esc(o.site)}</a>` : ""}</div>
       </div></div>`;
   };
-  h += picks.length ? `<div class="shelf">${picks.map(card).join("")}</div>`
+
+  /* side-by-side comparison: one column per pick, best value per row highlighted */
+  const compare = () => {
+    const cols = picks.map(p => ({p, o: p.offer || {}, r: p.review || {}}));
+    const best = (vals, hi) => { const n = vals.filter(v => typeof v === "number"); if (n.length < 2) return -1; const t = hi ? Math.max(...n) : Math.min(...n); return n.filter(v => v === t).length === n.length ? -1 : t; };
+    const row = (label, vals, show, hi, cls) => { const t = hi === undefined ? -1 : best(vals, hi);
+      return `<tr class="${cls || ""}"><th>${label}</th>${vals.map((v, i) => `<td class="${i === 0 ? "rec" : ""} ${typeof v === "number" && v === t ? "win" : ""}">${show(v, i)}</td>`).join("")}</tr>`; };
+    const unk = v => v === undefined || v === null || v === "" || v === "unknown" || v === "not stated";
+    const txt = v => unk(v) ? '<span class="unknown">unknown</span>' : esc(v);
+    const specKeys = [...new Set(cols.flatMap(c => Object.keys(c.p.specs || {})))];
+    let t = `<table class="cmpt"><thead><tr><th></th>${cols.map((c, i) => `<th class="${i === 0 ? "rec" : ""}">${i === 0 ? "★ " : "#" + c.p.rank + " "}${esc(c.p.brand)} ${esc(c.p.model)}</th>`).join("")}</tr></thead><tbody>`;
+    t += `<tr class="grp"><th colspan="${cols.length + 1}">Decision</th></tr>`;
+    t += row("Total score /10", cols.map(c => num(c.p.total_score)), v => v === null ? txt() : `<b>${v}</b>`, true);
+    ["price", "value", "rating", "brand"].forEach(k => t += row(`&nbsp;&nbsp;${k} score`, cols.map(c => num((c.p.scores || {})[k])), v => v === null ? txt() : `<span class="mini"><i style="width:${Math.max(0, Math.min(10, v)) * 10}%"></i></span>${v}`, true));
+    t += row(`Price (${cur})`, cols.map(c => num(c.o.landed_total)), v => v === null ? txt() : fmt(v), false);
+    t += row("Buyer rating", cols.map(c => num(c.p.rating)), (v, i) => v === null ? '<span class="unknown">no rating</span>' : `${v} ★ ${cols[i].r.reviews_count ? `<span class="muted">(${cols[i].r.reviews_count})</span>` : ""}`, true);
+    t += row("Reliability", cols.map(c => c.p.reliability), txt);
+    t += `<tr class="grp"><th colspan="${cols.length + 1}">Offer evidence</th></tr>`;
+    t += row("Store", cols.map(c => c.o.site), (v, i) => `${txt(v)}${cols[i].o.seller ? `<div class="muted">${esc(cols[i].o.seller)}</div>` : ""}`);
+    t += row("Stock / delivery", cols.map(c => c), c => `${c.o.in_stock ? "in stock" : '<span class="bad">out of stock</span>'} · ${unk(c.o.delivery_days) ? '<span class="unknown">? days</span>' : esc(c.o.delivery_days) + " days"}`);
+    t += row("Importer / warranty", cols.map(c => c), c => `${c.o.importer === "parallel" ? '<span class="bad">parallel</span>' : txt(c.o.importer)} · ${txt(c.o.warranty)}`);
+    t += row("Price source", cols.map(c => c.o.evidence), v => v === "connector" ? "connector (live)" : v === "snapshot" ? '<span class="warnt">dated snapshot</span>' : v === "web" ? '<span class="warnt">web search</span>' : v === "cache" ? '<span class="warnt">cache</span>' : txt(v));
+    t += row("Offers found by agent", cols.map(c => (c.p.all_offers || []).length || null), v => v === null ? txt() : v, true);
+    if (specKeys.length) {
+      t += `<tr class="grp"><th colspan="${cols.length + 1}">Specs</th></tr>`;
+      specKeys.forEach(k => { const vals = cols.map(c => (c.p.specs || {})[k]); const n = vals.every(v => typeof v === "number");
+        t += row(esc(k), vals, txt, n ? !/weight|noise|price/.test(k) : undefined); });
+    }
+    t += `<tr class="grp"><th colspan="${cols.length + 1}">Risk</th></tr>`;
+    t += row("Red flags", cols.map(c => flagsOf(c.p).length), (v, i) => v ? `<details><summary><span class="warnt">${v} flag(s)</span></summary><ul>${flagsOf(cols[i].p).map(x => `<li>${esc(x.replace(/^#\d+ [^:]*: /, ""))}</li>`).join("")}</ul></details>` : '<span class="good">none</span>', false);
+    return t + `</tbody></table>`;
+  };
+
+  /* is the agents' output self-consistent? deterministic checks the viewer can read at a glance */
+  const sanity = () => {
+    if (!picks.length) return "";
+    const p0 = picks[0], sc = picks.map(p => num(p.total_score) ?? -1), prices = picks.map(p => num((p.offer || {}).landed_total));
+    const checks = [];
+    const ok = (good, text) => checks.push(`<li class="${good === true ? "ok" : good === false ? "no" : "meh"}">${good === true ? "✓" : good === false ? "✗" : "!"} ${text}</li>`);
+    ok(f.check_report === "pass", `Validator ${f.check_report === "pass" ? "PASS" : "FAIL"} (prices copied from deal-hunter offers, must-haves, budget)`);
+    ok(sc[0] >= Math.max(...sc), sc[0] >= Math.max(...sc) ? "Recommended pick has the highest total score" : "Recommended pick is NOT the highest score - check the reason");
+    ok(prices.every(v => v === null || v <= f.budget), `All picks within budget (${fmt(f.budget)} ${cur})`);
+    const rated = picks.filter(p => num(p.rating) !== null).length;
+    ok(rated === picks.length ? true : rated ? null : null, rated === picks.length ? "All picks have a buyer rating" : `${picks.length - rated} of ${picks.length} picks have no buyer rating - rating score counts as 0`);
+    const reason = ((f.recommendation || {}).reason || "");
+    if (/among rated/.test(reason) && num(p0.rating) === null) ok(false, "Reason says 'among rated' but the recommended pick has no rating - wording does not match the data");
+    const ev = new Set(picks.map(p => (p.offer || {}).evidence));
+    if (ev.has("snapshot") || ev.has("web") || ev.has("cache")) ok(null, `Prices are not all live (${[...ev].join(", ")}) - verify at the store`);
+    if (f.engine === "demo" || /demo/.test(f.engine || "")) ok(null, "Demo engine: scripted agent policies, not a model");
+    return `<div class="sanity"><h4>Can you trust this result?</h4><ul>${checks.join("")}</ul>${reason ? `<p><b>Recommender:</b> ${esc(reason)}</p>` : ""}</div>`;
+  };
+
+  h += picks.length ? `<div class="shelf">${picks.map(card).join("")}</div><div class="cmpwrap"><div class="cmpscroll">${compare()}</div>${sanity()}</div>`
                     : `<div class="opt bad"><h3>No recommendation</h3><p class="muted">${esc((f.summary || [])[1] || "")}</p></div>`;
   if (f.recommendation && (f.recommendation.trade_offs || []).length)
     h += `<div class="opt" style="margin-top:14px"><h3>Trade-offs vs the recommendation</h3><ul class="unk">${f.recommendation.trade_offs.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>`;
