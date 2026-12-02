@@ -1,0 +1,37 @@
+{
+  "_note": "SYNTHETIC FIXTURE catalog for the lab. Real brand names, but model codes, specs and prices are made up (suffix -F#). Not real products.",
+  "brands": [
+    {"name": "Lenovo", "tier": "mainstream", "il_service": "official importer, nationwide labs"},
+    {"name": "Dell", "tier": "mainstream", "il_service": "official importer, on-site options"},
+    {"name": "HP", "tier": "mainstream", "il_service": "official importer"},
+    {"name": "Asus", "tier": "budget-mainstream", "il_service": "official importer, few labs"},
+    {"name": "Apple", "tier": "premium", "il_service": "official importer (iDigital)"},
+    {"name": "Acer", "tier": "budget-mainstream", "il_service": "official importer"},
+    {"name": "MSI", "tier": "mainstream", "il_service": "official importer, few labs"},
+    {"name": "Bosch", "tier": "premium-mainstream", "il_service": "official importer, nationwide technicians"},
+    {"name": "Samsung", "tier": "mainstream", "il_service": "official importer, nationwide technicians"},
+    {"name": "Electrolux", "tier": "mainstream", "il_service": "official importer"},
+    {"name": "Beko", "tier": "budget", "il_service": "official importer, slow service reported"},
+    {"name": "Miele", "tier": "premium", "il_service": "official importer, premium service"},
+    {"name": "Haier", "tier": "budget-mainstream", "il_service": "official importer"},
+    {"name": "Candy", "tier": "budget", "il_service": "official importer"}
+  ],
+  "models": [
+    {"id": "L1", "category": "laptop", "brand": "Lenovo", "model": "Slim 15 L15-F1", "aliases": ["L15-F1", "Lenovo Slim 15"], "specs": {"cpu": "Core i5", "ram_gb": 16, "storage_gb": 512, "screen_in": 15.6, "weight_kg": 1.6, "battery_h": 10, "os": "Windows 11"}},
+    {"id": "L2", "category": "laptop", "brand": "Dell", "model": "Inspiron 14 D14-F2", "aliases": ["D14-F2"], "specs": {"cpu": "Ryzen 5", "ram_gb": 16, "storage_gb": 512, "screen_in": 14, "weight_kg": 1.5, "battery_h": 9, "os": "Windows 11"}},
+    {"id": "L3", "category": "laptop", "brand": "HP", "model": "Pavilion 15 H15-F3", "aliases": ["H15-F3"], "specs": {"cpu": "Core i7", "ram_gb": 16, "storage_gb": 1024, "screen_in": 15.6, "weight_kg": 1.75, "battery_h": 8, "os": "Windows 11"}},
+    {"id": "L4", "category": "laptop", "brand": "Asus", "model": "Vivobook 14 A14-F4", "aliases": ["A14-F4"], "specs": {"cpu": "Core i3", "ram_gb": 8, "storage_gb": 256, "screen_in": 14, "weight_kg": 1.4, "battery_h": 7, "os": "Windows 11"}},
+    {"id": "L5", "category": "laptop", "brand": "Apple", "model": "MacBook Air 13 M-F5", "aliases": ["M-F5"], "specs": {"cpu": "Apple M-series", "ram_gb": 16, "storage_gb": 512, "screen_in": 13.6, "weight_kg": 1.24, "battery_h": 18, "os": "macOS"}},
+    {"id": "L6", "category": "laptop", "brand": "Acer", "model": "Aspire 5 AC-F6", "aliases": ["AC-F6"], "specs": {"cpu": "Core i5", "ram_gb": 16, "storage_gb": 512, "screen_in": 15.6, "weight_kg": 1.8, "battery_h": 8, "os": "Windows 11"}},
+    {"id": "L7", "category": "laptop", "brand": "Lenovo", "model": "ThinkPad E14 T14-F7", "aliases": ["T14-F7", "ThinkPad E14"], "specs": {"cpu": "Core i5", "ram_gb": 16, "storage_gb": 512, "screen_in": 14, "weight_kg": 1.4, "battery_h": 11, "os": "Windows 11"}},
+    {"id": "L8", "category": "laptop", "brand": "MSI", "model": "Modern 15 MS-F8", "aliases": ["MS-F8"], "specs": {"cpu": "Core i7", "ram_gb": 32, "storage_gb": 1024, "screen_in": 15.6, "weight_kg": 1.7, "battery_h": 9, "os": "Windows 11"}},
+    {"id": "D1", "category": "dishwasher", "brand": "Bosch", "model": "Serie 4 B4-F1", "aliases": ["B4-F1"], "specs": {"width_cm": 60, "place_settings": 13, "noise_db": 44, "energy_class": "D", "built_in": false}},
+    {"id": "D2", "category": "dishwasher", "brand": "Samsung", "model": "DW60 S6-F2", "aliases": ["S6-F2"], "specs": {"width_cm": 60, "place_settings": 14, "noise_db": 44, "energy_class": "D", "built_in": false}},
+    {"id": "D3", "category": "dishwasher", "brand": "Electrolux", "model": "600 Series E6-F3", "aliases": ["E6-F3"], "specs": {"width_cm": 60, "place_settings": 13, "noise_db": 46, "energy_class": "E", "built_in": false}},
+    {"id": "D4", "category": "dishwasher", "brand": "Beko", "model": "DFN B-F4", "aliases": ["B-F4"], "specs": {"width_cm": 60, "place_settings": 13, "noise_db": 49, "energy_class": "E", "built_in": false}},
+    {"id": "D5", "category": "dishwasher", "brand": "Miele", "model": "G7000 M7-F5", "aliases": ["M7-F5"], "specs": {"width_cm": 60, "place_settings": 14, "noise_db": 42, "energy_class": "B", "built_in": false}},
+    {"id": "D6", "category": "dishwasher", "brand": "Bosch", "model": "Serie 2 Slim B2-F6", "aliases": ["B2-F6"], "specs": {"width_cm": 45, "place_settings": 10, "noise_db": 46, "energy_class": "E", "built_in": false}},
+    {"id": "D7", "category": "dishwasher", "brand": "Haier", "model": "XS H7-F7", "aliases": ["H7-F7"], "specs": {"width_cm": 60, "place_settings": 15, "noise_db": 45, "energy_class": "C", "built_in": false}},
+    {"id": "D8", "category": "dishwasher", "brand": "Candy", "model": "CD C8-F8", "aliases": ["C8-F8"], "specs": {"width_cm": 60, "place_settings": 13, "noise_db": 49, "energy_class": "F", "built_in": false}}
+  ]
+}
