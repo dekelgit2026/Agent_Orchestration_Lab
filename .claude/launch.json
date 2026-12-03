@@ -1,0 +1,37 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "travel-console",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "travel-agents-v2/app/server.py",
+        "--no-browser"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "shopiq-console",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "shopiq-agents/app/server.py",
+        "--no-browser"
+      ],
+      "port": 8766
+    },
+    {
+      "name": "lab-hub",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8760",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "lab-hub"
+      ],
+      "port": 8760
+    }
+  ]
+}

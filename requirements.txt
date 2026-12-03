@@ -1,0 +1,2 @@
+# Only needed for the "Claude API" engine. Demo mode needs nothing beyond Python 3.10+.
+anthropic>=1.0
