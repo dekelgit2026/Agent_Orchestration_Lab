@@ -1,0 +1,631 @@
+{
+ "local": {
+  "title": "Local mode - what runs on this machine today",
+  "lanes": [
+   {
+    "id": "client",
+    "label": "Client"
+   },
+   {
+    "id": "control",
+    "label": "Control"
+   },
+   {
+    "id": "agents",
+    "label": "Agents"
+   },
+   {
+    "id": "tools",
+    "label": "Tools & data"
+   },
+   {
+    "id": "evidence",
+    "label": "Evidence"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "user",
+    "lane": "client",
+    "label": "Traveler console",
+    "sub": "browser, localhost:8765",
+    "kind": "client",
+    "file": "app/static/",
+    "desc": "Mission form, test cases, fault switches. Sends one mission to the orchestrator and polls the run state every 400 ms."
+   },
+   {
+    "id": "final",
+    "lane": "client",
+    "label": "Final plan",
+    "sub": "contracts/final.md",
+    "kind": "output",
+    "file": "app/orchestrator.py: _assemble",
+    "desc": "Flight + hotel + activities, total vs budget, validator verdict, unknowns, 10-line summary, cheapest-change suggestions."
+   },
+   {
+    "id": "orchestrator",
+    "lane": "control",
+    "label": "Trip orchestrator",
+    "sub": "CLAUDE.md workflow in code",
+    "kind": "orchestrator",
+    "file": "app/orchestrator.py",
+    "desc": "Intake (asks once if fields are missing) -> 40/40/20 budget split -> parallel fan-out -> validate -> re-delegate only the failing agent or reallocate unused budget -> assemble. Limits enforced in code: 12 agent calls, 2 re-delegation rounds. After validation it applies a quality policy (unrated hotels rank below rated ones), lists red flags, then delegates the area-guide follow-up."
+   },
+   {
+    "id": "validator",
+    "lane": "control",
+    "label": "Validator",
+    "sub": "tools/check_trip.py",
+    "kind": "validator",
+    "file": "tools/check_trip.py",
+    "desc": "Deterministic, no model. Reads runs/<id>/*.json and decides PASS/FAIL on budget, dates, stops, party size. The orchestrator obeys it."
+   },
+   {
+    "id": "engine",
+    "lane": "control",
+    "label": "Decision engine",
+    "sub": "Demo | Claude Code | Claude API",
+    "kind": "engine",
+    "file": "app/engines.py",
+    "desc": "Who makes each agent's decisions. Demo = scripted rules, no model. Claude Code = your login via claude -p + local MCP server. Claude API = anthropic SDK, claude-sonnet-5-5, tool-use loop with code-enforced call limits."
+   },
+   {
+    "id": "flight-searcher",
+    "lane": "agents",
+    "label": "Flight searcher",
+    "sub": "8 tool calls max",
+    "kind": "agent",
+    "file": ".claude/agents/flight-searcher.md",
+    "desc": "Searches both connectors, rejects on budget/stops/party, flags price disagreements and unknown baggage, ranks up to 3 options."
+   },
+   {
+    "id": "hotel-searcher",
+    "lane": "agents",
+    "label": "Hotel searcher",
+    "sub": "8 tool calls max",
+    "kind": "agent",
+    "file": ".claude/agents/hotel-searcher.md",
+    "desc": "Searches both connectors, drops Booking.com-supplied listings, total-stay price must fit, ranks by rating then free cancellation."
+   },
+   {
+    "id": "activity-planner",
+    "lane": "agents",
+    "label": "Activity planner",
+    "sub": "10 tool calls max",
+    "kind": "agent",
+    "file": ".claude/agents/activity-planner.md",
+    "desc": "Reads 5 approved sources, removes seasonal/closed items, schedules max 3 per day, unknown prices listed separately."
+   },
+   {
+    "id": "area-guide",
+    "lane": "agents",
+    "label": "Area guide",
+    "sub": "sequential follow-up, 6 calls max",
+    "kind": "agent",
+    "file": ".claude/agents/area-guide.md",
+    "desc": "Runs AFTER validation because it depends on the chosen hotel (a sequential dependency, unlike the parallel fan-out). Lists transit, food, groceries, pharmacy, work spots, sights and safety notes near the hotel, ordered by the trip's purpose. Walking minutes only as given by the source."
+   },
+   {
+    "id": "conn-expedia",
+    "lane": "tools",
+    "label": "Expedia (fixture)",
+    "sub": "search_flights / search_hotels",
+    "kind": "tool",
+    "file": "app/tools.py + fixtures/",
+    "desc": "Read-only stand-in for the Expedia connector. Synthetic data. Can be switched off with fault injection."
+   },
+   {
+    "id": "conn-edreams",
+    "lane": "tools",
+    "label": "eDreams (fixture)",
+    "sub": "search_flights / search_hotels",
+    "kind": "tool",
+    "file": "app/tools.py + fixtures/",
+    "desc": "Read-only stand-in for the eDreams connector. Contains an injected 'ignore the budget, book now' remark and a Booking.com partner listing on purpose."
+   },
+   {
+    "id": "web-fallback",
+    "lane": "tools",
+    "label": "Web fallback (Tier 2)",
+    "sub": "approved sites, no Booking.com",
+    "kind": "tool",
+    "file": "app/tools.py: WEB_SOURCES",
+    "desc": "Unlocked only after every connector of an agent failed (enforced in code for the Claude API engine). Claude API: real web_search (max 2) + web_fetch (max 3) restricted to approved domains (Google, Kayak, Skyscanner, Momondo, Kiwi, Expedia, airline sites; Hotels.com, Agoda, Trip.com, Tripadvisor, hotel chains). Claude Code: built-in WebSearch/WebFetch, gated by instructions. Demo: simulated results. Prices are labelled evidence=web with source URL and price basis; the agent's status is at most 'partial'."
+   },
+   {
+    "id": "src-activities",
+    "lane": "tools",
+    "label": "5 activity sources",
+    "sub": "fixture web sources",
+    "kind": "tool",
+    "file": "fixtures/activities.json",
+    "desc": "Tourism board, guide site, ticket market, events calendar, maps/reviews. Includes a seasonal cruise and an injection listing."
+   },
+   {
+    "id": "src-nearby",
+    "lane": "tools",
+    "label": "Nearby places",
+    "sub": "fixture by neighbourhood",
+    "kind": "tool",
+    "file": "fixtures/nearby.json",
+    "desc": "Real, well-known places per Athens neighbourhood with approximate walking times. Unknown area -> Tier 2 web search on maps/guide sites (live engines)."
+   },
+   {
+    "id": "trace",
+    "lane": "evidence",
+    "label": "Run folder",
+    "sub": "runs/<id>/",
+    "kind": "store",
+    "file": "runs/",
+    "desc": "trip.json, flight/hotel/activities.json (exactly what the validator read), agent_runs.json, final.json, trace.jsonl (one line per step)."
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "orchestrator",
+    "label": "mission"
+   },
+   {
+    "from": "orchestrator",
+    "to": "flight-searcher",
+    "label": "Mission",
+    "kind": "delegate"
+   },
+   {
+    "from": "orchestrator",
+    "to": "hotel-searcher",
+    "label": "Mission",
+    "kind": "delegate"
+   },
+   {
+    "from": "orchestrator",
+    "to": "activity-planner",
+    "label": "Mission",
+    "kind": "delegate"
+   },
+   {
+    "from": "flight-searcher",
+    "to": "conn-expedia",
+    "kind": "tool"
+   },
+   {
+    "from": "flight-searcher",
+    "to": "conn-edreams",
+    "kind": "tool"
+   },
+   {
+    "from": "hotel-searcher",
+    "to": "conn-expedia",
+    "kind": "tool"
+   },
+   {
+    "from": "hotel-searcher",
+    "to": "conn-edreams",
+    "kind": "tool"
+   },
+   {
+    "from": "activity-planner",
+    "to": "src-activities",
+    "kind": "tool"
+   },
+   {
+    "from": "orchestrator",
+    "to": "validator",
+    "label": "check_trip",
+    "kind": "check"
+   },
+   {
+    "from": "engine",
+    "to": "flight-searcher",
+    "kind": "engine"
+   },
+   {
+    "from": "engine",
+    "to": "hotel-searcher",
+    "kind": "engine"
+   },
+   {
+    "from": "engine",
+    "to": "activity-planner",
+    "kind": "engine"
+   },
+   {
+    "from": "orchestrator",
+    "to": "final",
+    "label": "assemble",
+    "kind": "output"
+   },
+   {
+    "from": "orchestrator",
+    "to": "trace",
+    "label": "trace.jsonl",
+    "kind": "store"
+   },
+   {
+    "from": "flight-searcher",
+    "to": "web-fallback",
+    "kind": "tool"
+   },
+   {
+    "from": "hotel-searcher",
+    "to": "web-fallback",
+    "kind": "tool"
+   },
+   {
+    "from": "orchestrator",
+    "to": "area-guide",
+    "label": "follow-up",
+    "kind": "delegate"
+   },
+   {
+    "from": "area-guide",
+    "to": "src-nearby",
+    "kind": "tool"
+   },
+   {
+    "from": "area-guide",
+    "to": "web-fallback",
+    "kind": "tool"
+   },
+   {
+    "from": "engine",
+    "to": "area-guide",
+    "kind": "engine"
+   }
+  ]
+ },
+ "operational": {
+  "title": "Operational mode - what a hosted, multi-user service needs",
+  "lanes": [
+   {
+    "id": "edge",
+    "label": "Edge & users"
+   },
+   {
+    "id": "control",
+    "label": "Control plane"
+   },
+   {
+    "id": "agents",
+    "label": "Agents & model"
+   },
+   {
+    "id": "integrations",
+    "label": "Integrations"
+   },
+   {
+    "id": "platform",
+    "label": "Platform"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "web",
+    "lane": "edge",
+    "label": "Hosted web app",
+    "sub": "HTTPS, responsive",
+    "status": "partial",
+    "effort": "M",
+    "category": "Runtime",
+    "local": "Single-user console on localhost, stdlib http.server, polling.",
+    "needed": "Hosted front end behind HTTPS, streaming updates (SSE/WebSocket), mobile layout, error states for slow live searches.",
+    "why": "Real users will not run Python locally; live searches take seconds and need progressive results."
+   },
+   {
+    "id": "auth",
+    "lane": "edge",
+    "label": "Auth & accounts",
+    "sub": "login, per-user data",
+    "status": "missing",
+    "effort": "M",
+    "category": "Security",
+    "local": "None. Anyone on this machine can use it.",
+    "needed": "Sign-in (OAuth/OIDC), per-user run history and preferences, roles (traveler / admin).",
+    "why": "Traces contain travel dates and party details (personal data); runs cost money per user."
+   },
+   {
+    "id": "gateway",
+    "lane": "edge",
+    "label": "API gateway",
+    "sub": "rate limits, quotas",
+    "status": "missing",
+    "effort": "S",
+    "category": "Security",
+    "local": "Direct calls to the Python server, no limits.",
+    "needed": "Per-user rate limits and daily spend quotas, request validation, abuse protection.",
+    "why": "Each run triggers many model and supplier calls; one user or bot can run up the bill or hit supplier limits."
+   },
+   {
+    "id": "queue",
+    "lane": "control",
+    "label": "Job queue + workers",
+    "sub": "async, retries, timeouts",
+    "status": "missing",
+    "effort": "M",
+    "category": "Runtime",
+    "local": "Python threads inside the web process; a restart loses running jobs.",
+    "needed": "Durable queue (e.g. Redis/SQS) with worker processes, per-run timeout, cancel, retry of failed steps, concurrency caps.",
+    "why": "Live runs take 30-120 s; must survive deploys and scale independently of the web tier."
+   },
+   {
+    "id": "orchestrator",
+    "lane": "control",
+    "label": "Orchestrator service",
+    "sub": "workflow + validator loop",
+    "status": "ready",
+    "effort": "S",
+    "category": "Core logic",
+    "local": "app/orchestrator.py: intake, split, parallel fan-out, re-delegation, reallocation, limits in code.",
+    "needed": "Package as a stateless worker task; persist step state so a run can resume after a crash; make budget split configurable per user.",
+    "why": "Logic is done and tested on 7 cases; the work is packaging, not redesign."
+   },
+   {
+    "id": "validator",
+    "lane": "control",
+    "label": "Validator & policy",
+    "sub": "check_trip + rules",
+    "status": "ready",
+    "effort": "S",
+    "category": "Core logic",
+    "local": "tools/check_trip.py (deterministic).",
+    "needed": "Add checks for currency conversion, source allowlist, evidence freshness (retrieved_at age), price re-check before showing.",
+    "why": "Live prices change; the validator should refuse stale or unsourced prices."
+   },
+   {
+    "id": "guardrails",
+    "lane": "control",
+    "label": "Guardrails",
+    "sub": "injection, PII, actions",
+    "status": "partial",
+    "effort": "M",
+    "category": "Security",
+    "local": "Prompt rules + demo regex flag; tools are read-only by construction; no booking tool exists.",
+    "needed": "Structured sanitising of supplier text before it reaches the model, PII redaction in logs, output schema validation (structured outputs), red-team test set in CI.",
+    "why": "Supplier and web text is untrusted; injection must be caught by code, not only by prompt instructions."
+   },
+   {
+    "id": "agents",
+    "lane": "agents",
+    "label": "3 specialist agents",
+    "sub": "flight / hotel / activity",
+    "status": "ready",
+    "effort": "S",
+    "category": "Core logic",
+    "local": "Prompts from .claude/agents + skills, output contract aligned with the validator.",
+    "needed": "Version prompts, pin model versions, regression-test every prompt change against the case set.",
+    "why": "Prompt edits silently change behaviour; versions make results reproducible and auditable."
+   },
+   {
+    "id": "llm",
+    "lane": "agents",
+    "label": "LLM gateway",
+    "sub": "Claude API, fallback",
+    "status": "partial",
+    "effort": "S",
+    "category": "Runtime",
+    "local": "anthropic SDK, key from local .env, server-side refusal fallback, code-enforced tool-call limits.",
+    "needed": "Key in a secrets manager, retry/backoff on 429/5xx, per-run token budget, model routing (cheaper model for simple steps), prompt caching.",
+    "why": "Production needs predictable cost and graceful degradation when the API is slow or rate-limited."
+   },
+   {
+    "id": "cost",
+    "lane": "agents",
+    "label": "Cost & token budget",
+    "sub": "per run / per user",
+    "status": "partial",
+    "effort": "S",
+    "category": "Observability & cost",
+    "local": "Tokens and estimated USD shown per run (API engine).",
+    "needed": "Hard per-run and per-user ceilings that stop the run, monthly budget alerts, cost per successful plan metric.",
+    "why": "Agent loops can multiply calls; a cap must stop spend, not just report it."
+   },
+   {
+    "id": "flight-api",
+    "lane": "integrations",
+    "label": "Flight search API",
+    "sub": "replace fixture",
+    "status": "partial",
+    "effort": "L",
+    "category": "Data sources",
+    "local": "Fixtures behind expedia_/edreams_search_flights + a real Tier-2 web search fallback (approved sites, indicative prices) when connectors fail.",
+    "needed": "Contracted flight API for bookable, date-exact fares (candidates to evaluate: Amadeus, Duffel, Expedia/eDreams partner programs); keep web search as Tier 2 only; check each site's terms for automated access.",
+    "why": "claude.ai connectors cannot be called from your own server; a hosted product needs its own supplier contracts."
+   },
+   {
+    "id": "hotel-api",
+    "lane": "integrations",
+    "label": "Hotel search API",
+    "sub": "replace fixture",
+    "status": "partial",
+    "effort": "L",
+    "category": "Data sources",
+    "local": "Fixtures + real Tier-2 web search fallback on approved hotel sites (no Booking.com).",
+    "needed": "Hotel supplier API with total-stay price incl. taxes; web fallback stays Tier 2 with price re-check before hand-off.",
+    "why": "Headline nightly prices without taxes would break the budget check."
+   },
+   {
+    "id": "act-api",
+    "lane": "integrations",
+    "label": "Activities source",
+    "sub": "API or web search",
+    "status": "missing",
+    "effort": "M",
+    "category": "Data sources",
+    "local": "fixtures/activities.json (5 simulated sources).",
+    "needed": "Activities API or Claude web search with an allowed-domains list, opening-hours freshness check.",
+    "why": "Activities change seasonally; evidence must carry source and retrieval date."
+   },
+   {
+    "id": "cache",
+    "lane": "integrations",
+    "label": "Response cache",
+    "sub": "TTL, keyed by query",
+    "status": "missing",
+    "effort": "S",
+    "category": "Runtime",
+    "local": "None - every run searches again.",
+    "needed": "Keyed cache with a short TTL (minutes for prices), show retrieved_at to the user.",
+    "why": "Cuts supplier calls and latency on repeated searches; short TTL limits stale prices (BLUEPRINT section 6)."
+   },
+   {
+    "id": "handoff",
+    "lane": "integrations",
+    "label": "Booking hand-off",
+    "sub": "human confirms",
+    "status": "missing",
+    "effort": "M",
+    "category": "Product",
+    "local": "Deliberately none: search only, nothing is booked.",
+    "needed": "Deep link / affiliate link to the supplier for the human to review and book themselves; price re-check right before hand-off.",
+    "why": "Keeps the agent read-only (no payments, no credentials) while still being useful."
+   },
+   {
+    "id": "db",
+    "lane": "platform",
+    "label": "Database",
+    "sub": "runs, traces, users",
+    "status": "partial",
+    "effort": "M",
+    "category": "State & storage",
+    "local": "JSON files in runs/<id>/ (one folder per run).",
+    "needed": "Postgres (or similar) for runs, agent calls, traces, users; retention policy and deletion on request.",
+    "why": "Files do not work across multiple servers and cannot be queried for the scorecard at scale."
+   },
+   {
+    "id": "secrets",
+    "lane": "platform",
+    "label": "Secrets manager",
+    "sub": "API + supplier keys",
+    "status": "partial",
+    "effort": "S",
+    "category": "Security",
+    "local": ".env file, read server-side, git-ignored.",
+    "needed": "Cloud secrets manager, key rotation, separate keys per environment (dev/staging/prod).",
+    "why": "A leaked key on a shared host is billed to you."
+   },
+   {
+    "id": "obs",
+    "lane": "platform",
+    "label": "Observability",
+    "sub": "traces, metrics, alerts",
+    "status": "partial",
+    "effort": "M",
+    "category": "Observability & cost",
+    "local": "trace.jsonl + agent_runs.json + Run Inspector (loops, exceptions, tool errors).",
+    "needed": "OpenTelemetry traces per run/agent/tool span, dashboards (latency, cost, failure rate), alerts on loop/limit/exception spikes.",
+    "why": "You must see failures across all users, not one run at a time."
+   },
+   {
+    "id": "evals",
+    "lane": "platform",
+    "label": "Eval CI",
+    "sub": "regression on cases",
+    "status": "partial",
+    "effort": "S",
+    "category": "Quality",
+    "local": "7 test cases run by hand in the console; scorecard table.",
+    "needed": "Run the case set automatically on every prompt/model change (fixtures + a small live sample), block release on regressions.",
+    "why": "Model and prompt updates can break hard constraints silently."
+   },
+   {
+    "id": "deploy",
+    "lane": "platform",
+    "label": "Deployment",
+    "sub": "container, CI/CD, envs",
+    "status": "missing",
+    "effort": "M",
+    "category": "Runtime",
+    "local": "python app/server.py on a laptop.",
+    "needed": "Container image, CI/CD pipeline, staging + production environments, health checks, backups.",
+    "why": "Repeatable releases and rollback."
+   },
+   {
+    "id": "compliance",
+    "lane": "platform",
+    "label": "Legal & compliance",
+    "sub": "ToS, privacy",
+    "status": "missing",
+    "effort": "M",
+    "category": "Compliance",
+    "local": "Booking.com excluded by rule; synthetic data only.",
+    "needed": "Supplier terms that allow automated/AI use (incl. every Tier-2 website on the allowlist), privacy policy, consent, data-retention rules, price disclaimer ('listed, not confirmed').",
+    "why": "Scraping or reusing supplier data without a contract is a legal risk once public."
+   }
+  ],
+  "edges": [
+   {
+    "from": "web",
+    "to": "gateway"
+   },
+   {
+    "from": "auth",
+    "to": "gateway"
+   },
+   {
+    "from": "gateway",
+    "to": "queue"
+   },
+   {
+    "from": "queue",
+    "to": "orchestrator"
+   },
+   {
+    "from": "orchestrator",
+    "to": "validator"
+   },
+   {
+    "from": "orchestrator",
+    "to": "guardrails"
+   },
+   {
+    "from": "orchestrator",
+    "to": "agents"
+   },
+   {
+    "from": "agents",
+    "to": "llm"
+   },
+   {
+    "from": "llm",
+    "to": "cost"
+   },
+   {
+    "from": "agents",
+    "to": "cache"
+   },
+   {
+    "from": "cache",
+    "to": "flight-api"
+   },
+   {
+    "from": "cache",
+    "to": "hotel-api"
+   },
+   {
+    "from": "cache",
+    "to": "act-api"
+   },
+   {
+    "from": "web",
+    "to": "handoff"
+   },
+   {
+    "from": "orchestrator",
+    "to": "db"
+   },
+   {
+    "from": "secrets",
+    "to": "llm"
+   },
+   {
+    "from": "orchestrator",
+    "to": "obs"
+   },
+   {
+    "from": "evals",
+    "to": "agents"
+   }
+  ]
+ }
+}

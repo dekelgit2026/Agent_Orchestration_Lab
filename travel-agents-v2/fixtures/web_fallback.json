@@ -1,0 +1,17 @@
+{
+  "_note": "SIMULATED Tier-2 web results for the Demo engine only (no model, no internet). The Claude API / Claude Code engines use real web search instead.",
+  "flights": {
+    "TLV-ATH": [
+      {"domain": "kayak.com", "url": "https://www.kayak.com/flights/TLV-ATH", "airline": "Olive Air", "flight_out": "OA 801 08:10-10:15", "flight_back": "OA 802 11:30-13:25", "stops": 0, "price_per_person": 1050, "baggage": null, "price_basis": "fare shown for the searched dates"},
+      {"domain": "skyscanner.net", "url": "https://www.skyscanner.net/routes/tlv/ath", "airline": "Budget Wings", "flight_out": "BW 2211 23:55-02:00", "flight_back": "BW 2212 03:00-05:05", "stops": 0, "price_per_person": 760, "baggage": "not included", "price_basis": "fare shown for the searched dates"},
+      {"domain": "kiwi.com", "url": "https://www.kiwi.com/en/search/tel-aviv/athens", "airline": "Blue Meltemi Airways", "flight_out": "BM 330 04:15-15:20", "flight_back": "BM 331 09:00-22:10", "stops": 2, "price_per_person": 520, "baggage": "included", "price_basis": "fare shown for the searched dates"}
+    ]
+  },
+  "hotels": {
+    "ATH": [
+      {"domain": "hotels.com", "url": "https://www.hotels.com/ho-athens-monastiraki", "name": "Monastiraki Central Rooms", "area": "Monastiraki", "nightly_per_room": 520, "rating": 8.6, "cancellation": "free"},
+      {"domain": "agoda.com", "url": "https://www.agoda.com/syntagma-square-rooms", "name": "Syntagma Square Rooms", "area": "Syntagma", "nightly_per_room": 660, "rating": 9.1, "cancellation": null},
+      {"domain": "booking.com", "url": "https://www.booking.com/hotel/gr/koukaki", "name": "Koukaki Studio", "area": "Koukaki", "nightly_per_room": 340, "rating": 8.1, "cancellation": "free"}
+    ]
+  }
+}

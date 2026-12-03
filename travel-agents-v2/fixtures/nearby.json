@@ -1,0 +1,51 @@
+{
+  "_note": "FIXTURE for the area-guide agent. Real, well-known Athens places; walking minutes are APPROXIMATE estimates for the lab, not measured. Live engines can fall back to web search for areas not listed here.",
+  "cities": {
+    "ATH": {
+      "Plaka": [
+        {"name": "Syntagma metro station (lines 2, 3; airport line)", "category": "transit", "walk_minutes": 8},
+        {"name": "Monastiraki metro station (lines 1, 3)", "category": "transit", "walk_minutes": 7},
+        {"name": "Acropolis and Acropolis Museum", "category": "sight", "walk_minutes": 10},
+        {"name": "Adrianou Street tavernas", "category": "food", "walk_minutes": 3},
+        {"name": "Pharmacies on Ermou / Mitropoleos streets", "category": "pharmacy", "walk_minutes": 6},
+        {"name": "Mini-markets around Kydathineon street", "category": "groceries", "walk_minutes": 3}
+      ],
+      "Syntagma": [
+        {"name": "Syntagma metro station (lines 2, 3; airport line)", "category": "transit", "walk_minutes": 3},
+        {"name": "Ermou shopping street", "category": "shopping", "walk_minutes": 3},
+        {"name": "Hellenic Parliament and National Garden", "category": "sight", "walk_minutes": 5},
+        {"name": "Cafes and work-friendly coffee shops around Syntagma Square", "category": "work", "walk_minutes": 3},
+        {"name": "Pharmacies on Ermou / Stadiou streets", "category": "pharmacy", "walk_minutes": 4},
+        {"name": "Supermarkets near Syntagma", "category": "groceries", "walk_minutes": 5}
+      ],
+      "Omonia": [
+        {"name": "Omonia metro station (lines 1, 2)", "category": "transit", "walk_minutes": 3},
+        {"name": "Varvakios Central Market", "category": "food", "walk_minutes": 8},
+        {"name": "National Archaeological Museum", "category": "sight", "walk_minutes": 12},
+        {"name": "Pharmacies around Omonia Square", "category": "pharmacy", "walk_minutes": 3},
+        {"name": "Supermarkets near Omonia", "category": "groceries", "walk_minutes": 4},
+        {"name": "Note: Omonia Square area can feel busy and rough at night", "category": "safety", "walk_minutes": null}
+      ],
+      "Psyrri": [
+        {"name": "Monastiraki metro station (lines 1, 3)", "category": "transit", "walk_minutes": 5},
+        {"name": "Thissio metro station (line 1)", "category": "transit", "walk_minutes": 9},
+        {"name": "Psyrri bars and tavernas (Iroon Square)", "category": "food", "walk_minutes": 3},
+        {"name": "Monastiraki flea market", "category": "shopping", "walk_minutes": 6},
+        {"name": "Varvakios Central Market", "category": "food", "walk_minutes": 7},
+        {"name": "Note: lively and loud late in the evening", "category": "safety", "walk_minutes": null}
+      ],
+      "Makrygianni": [
+        {"name": "Akropoli metro station (line 2)", "category": "transit", "walk_minutes": 3},
+        {"name": "Acropolis Museum", "category": "sight", "walk_minutes": 3},
+        {"name": "Dionysiou Areopagitou pedestrian walk", "category": "sight", "walk_minutes": 4},
+        {"name": "Cafes on Makrygianni street", "category": "food", "walk_minutes": 2}
+      ],
+      "Monastiraki": [
+        {"name": "Monastiraki metro station (lines 1, 3)", "category": "transit", "walk_minutes": 2},
+        {"name": "Monastiraki Square and flea market", "category": "shopping", "walk_minutes": 2},
+        {"name": "Ancient Agora", "category": "sight", "walk_minutes": 5},
+        {"name": "Souvlaki row on Mitropoleos street", "category": "food", "walk_minutes": 2}
+      ]
+    }
+  }
+}

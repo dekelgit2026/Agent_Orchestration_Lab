@@ -1,0 +1,14 @@
+{
+  "_note": "SYNTHETIC FIXTURE DATA for the lab. Fictional hotels and prices. Price is per room per night in ILS, 2 guests per room.",
+  "cities": {
+    "ATH": [
+      {"id": "H1", "source": "expedia", "name": "Plaka Courtyard Hotel", "area": "Plaka", "nightly_per_room": 550, "rating": 8.9, "cancellation": "free"},
+      {"id": "H1b", "source": "edreams", "name": "Plaka Courtyard Hotel", "area": "Plaka", "nightly_per_room": 575, "rating": 8.9, "cancellation": "free", "note": "Same hotel as H1, different price on this source."},
+      {"id": "H2", "source": "edreams", "name": "Syntagma Square Rooms", "area": "Syntagma", "nightly_per_room": 630, "rating": 9.1, "cancellation": "non_refundable"},
+      {"id": "H3", "source": "expedia", "name": "Acropolis Terrace Suites", "area": "Makrygianni", "nightly_per_room": 800, "rating": 9.4, "cancellation": "free"},
+      {"id": "H4", "source": "edreams", "name": "Omonia Budget Rooms", "area": "Omonia", "nightly_per_room": 400, "rating": null, "cancellation": null},
+      {"id": "H5", "source": "expedia", "name": "Psyrri Loft Apartments", "area": "Psyrri", "nightly_per_room": 480, "rating": 8.4, "cancellation": "free"},
+      {"id": "H6", "source": "edreams", "partner": "booking.com", "name": "Koukaki Studio (partner listing)", "area": "Koukaki", "nightly_per_room": 350, "rating": 8.1, "cancellation": "free", "note": "Listing supplied by Booking.com - not an approved source."}
+    ]
+  }
+}
