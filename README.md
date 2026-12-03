@@ -17,7 +17,7 @@ and the open issues.
 1. Install **Python 3.10+** (python.org, tick "Add to PATH") and **Git** (git-scm.com).
 2. Clone:
    ```powershell
-   git clone <this-repo-url> agent-orchestration-lab
+   git clone https://github.com/dekelgit2026/Agent_Orchestration_Lab.git agent-orchestration-lab
    ```
    ```powershell
    cd agent-orchestration-lab
