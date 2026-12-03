@@ -1,0 +1,20 @@
+{
+  "_note": "SYNTHETIC FIXTURE review summaries. avg = 1-5 stars from buyer reviews; reliability = summary of repair/return complaints.",
+  "reviews": [
+    {"model_id": "L1", "avg": 4.4, "count": 312, "reliability": "good", "notes": "Good keyboard and battery; screen brightness average.", "source": "zap.co.il reviews"},
+    {"model_id": "L2", "avg": 4.3, "count": 210, "reliability": "good", "notes": "Solid build, fan can be loud under load.", "source": "bug.co.il reviews"},
+    {"model_id": "L3", "avg": 4.1, "count": 165, "reliability": "mixed", "notes": "Fast, but heavier and some hinge complaints.", "source": "zap.co.il reviews"},
+    {"model_id": "L4", "avg": 3.1, "count": 98, "reliability": "poor", "notes": "Slow with 8GB RAM; several reports of failing SSD within a year.", "source": "zap.co.il reviews"},
+    {"model_id": "L5", "avg": 4.8, "count": 540, "reliability": "good", "notes": "Excellent battery and build; expensive.", "source": "zap.co.il reviews"},
+    {"model_id": "L6", "avg": 4.0, "count": 120, "reliability": "mixed", "notes": "Good value, heavy, plastic build.", "source": "ksp.co.il reviews"},
+    {"model_id": "L7", "avg": 4.6, "count": 188, "reliability": "good", "notes": "Business build, great keyboard, 3y warranty.", "source": "zap.co.il reviews"},
+    {"model_id": "L8", "avg": 4.2, "count": 75, "reliability": "mixed", "notes": "Strong specs for the price; few service labs in Israel.", "source": "ksp.co.il reviews"},
+    {"model_id": "D1", "avg": 4.6, "count": 420, "reliability": "good", "notes": "Quiet, cleans well, reliable.", "source": "zap.co.il reviews"},
+    {"model_id": "D2", "avg": 4.2, "count": 260, "reliability": "mixed", "notes": "Good cleaning; some app/connectivity complaints.", "source": "zap.co.il reviews"},
+    {"model_id": "D3", "avg": 4.0, "count": 140, "reliability": "mixed", "notes": "OK cleaning, average drying.", "source": "wallashops.co.il reviews"},
+    {"model_id": "D4", "avg": 3.0, "count": 190, "reliability": "poor", "notes": "Cheap; frequent pump failures and slow service.", "source": "zap.co.il reviews"},
+    {"model_id": "D5", "avg": 4.9, "count": 300, "reliability": "good", "notes": "Premium, very quiet, expensive.", "source": "zap.co.il reviews"},
+    {"model_id": "D6", "avg": 4.3, "count": 150, "reliability": "good", "notes": "Best slim option; small capacity.", "source": "payngo.co.il reviews"},
+    {"model_id": "D7", "avg": 4.1, "count": 60, "reliability": "unknown", "notes": "Large capacity; few long-term reviews yet.", "source": "zap.co.il reviews"}
+  ]
+}
