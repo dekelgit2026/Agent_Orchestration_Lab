@@ -1,0 +1,19 @@
+# Secrets - never commit (copy .env.example -> .env on each machine)
+.env
+**/.env
+.claude/settings.local.json
+
+# Rebuilt automatically
+__pycache__/
+*.pyc
+*.db
+*.db-journal
+
+# Run evidence (large, personal trip/shopping data) - only the kit's validator samples are kept
+**/runs/*/
+!travel-agents-v2/runs/sample-pass/
+!travel-agents-v2/runs/sample-fail/
+
+# Build outputs (rebuild with make_class_bundle.py / make_review_pack.py)
+dist/
+travel-agents-v2.zip
