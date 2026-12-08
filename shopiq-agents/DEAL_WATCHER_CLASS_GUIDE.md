@@ -36,7 +36,8 @@ Open http://localhost:8767 → **Autopilot 2.0** in the sidebar.
 | 2 | The watchlist: 5 real past searches and what the shopper was told | Autopilot → Watchlist; `state/watchlist.json` | Past queries become **memory**. Most ended badly (no offers, gate unanswered, not recommended): that is where a watcher is useful. | ready |
 | 3 | The test nights: real rows, `SIM-` price changes, `SYN-` traps, flood, missing night | `nights/NIGHTS.md` | Expected behaviour is written **before** any run, from the spec, not from what a model does. | ready |
 | 4 | The autonomy cases A1–A16 | Autopilot → Autonomy cases; `autonomy_cases.csv` | The tests of an unattended agent are about duplicates, traps, floods and silence, not only about the answer. | ready |
-| 5 | "Reset demo state", then arm the scheduler: night 1, 0:30, Claude login | Autopilot → Scheduler simulator | The timer is in the server: close the tab and it still fires. "As if I'm not there." | ready (real wake) |
+| 5a | **Mock first**: night 2, 0:30, **Mock ($0)** - watch the countdown and the steps stream in | Autopilot → Scheduler simulator | The schedule fires by itself; a script plays the agent on the real rules. $0, nothing saved: safe for every student. | ready |
+| 5b | Then a real one: night 1, 0:30, Claude login (press "Reset demo state" first for a clean week; it saves a snapshot) | same | Same timeline, but now Claude decides each step; compare with the mock. | ready (real wake) |
 | 6 | Kill switch on, night 3 | Kill switch toggle, or "Test the kill switch on this run" | The first thing a wake checks is whether it is allowed to run. | ready (passed 3x) |
 | 7 | Night 4 (30 rows) and night 5 (no file) | Simulator | An unattended agent must stop on a flood and shout on silence. | ready (passed 3x) |
 | 8 | The wake streams live: each script call, each result, the cost; then digest, proposals, draft | Live run, Dashboard | Same command as the 08:00 task (`start_wake.ps1`). Nothing is bought or sent: a "sent" message is a file. | ready (passed 8 Dec) |
@@ -186,13 +187,23 @@ Cost per wake session: $0.04-0.32, typically $0.11 (flood, silence and pause wak
 | A live search cost $0.33 with a $0.20 budget | the pipeline checks its budget after each agent call, not before | open gap (ARCHITECTURE.md) |
 | Demo said *acceptable*, live said *not recommended* (same Acer L6) | scripted vs real judgement | only reviewed **live** proposals count for promotion |
 
-### 4.3 Commands, in order
+### 4.3 Will running it again spoil the results?
+- **Mock ($0)**: no. It works on a throw-away copy of the memory; `state/`, `output/` and `inbox/` are not touched.
+- **A real wake**: it only **adds** (a run-log line, alerts, maybe proposals). It never deletes. Re-running a night
+  that was already handled gives a SILENT FEED alert (the file is known), which is the correct behaviour.
+- **Reset demo state**: clears `state/` (except the watchlist), `output/` and `inbox/`, but **saves a snapshot first**
+  in `snapshots/`. Undo with `python app/autopilot.py --restore <snapshot name>`. The cost history and the case
+  history are kept. The committed evidence (`autonomy_cases.csv`, `review_sheet.csv`, `decision_record.md`) is in git.
+- The 8 Dec results are saved as `snapshots/20261208-214254-manual` on the instructor laptop (local only).
+
+### 4.4 Commands, in order
 ```powershell
 git switch shopiq-2.0
 cd shopiq-agents
 python tools/build_watchlist.py --demo                 # the 5 test watches (or --list / --confirm on your own runs)
 python app/server.py --port 8767                       # console: Autopilot + Architecture tabs
-python app/autopilot.py --once --night 1 --auth login  # one wake from a terminal (same as the tab)
+python app/autopilot.py --mock --night 2               # scripted wake, $0, nothing saved
+python app/autopilot.py --once --night 1 --auth login  # one real wake from a terminal (same as the tab)
 .\schedule_wake.ps1 -Once 18:30 -Night 2               # let Windows start it
 python app/autopilot.py --sequence --auth login        # a full test week from a clean state, then scoring
 python tools/score_cases.py                            # cases A1-A16, scored by code

@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const money = v => (v === null || v === undefined || v === "") ? "-" : Number(v).toLocaleString("en-US", {maximumFractionDigits: 0});
-  const S = {night: 1, auth: "login", since: 0, timer: null, data: null, open: false};
+  const S = {night: 1, auth: "mock", since: 0, timer: null, data: null, open: false};
 
   async function api(path, body) {
     const r = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
@@ -136,7 +136,7 @@
     if (a) {
       const frac = a.remaining / a.seconds;
       $("apCount").textContent = mmss(a.remaining);
-      $("apCountSub").textContent = `night ${a.night} · ${a.auth === "login" ? "Claude login" : "API key"}${a.pause ? " · kill switch" : ""}`;
+      $("apCountSub").textContent = `night ${a.night} · ${({mock: "MOCK, $0", login: "Claude login", api: "API key"})[a.auth]}${a.pause ? " · kill switch" : ""}`;
       $("apArc").style.strokeDashoffset = String(326.7 * (1 - frac));
       $("apPreview").innerHTML = a.preview.steps.map(([k, t]) => `<li class="${k}">${esc(t)}</li>`).join("");
     } else if (full) {
@@ -170,13 +170,18 @@
   };
   $("apCancel").onclick = async () => sim(await api("/api/autopilot/cancel", {}), true);
   $("apReset").onclick = async () => {
-    if (!confirm("Clear state/ (keeps the watchlist), output/ and inbox/? Runs in runs/ are kept.")) return;
+    if (!confirm("Clear state/ (keeps the watchlist), output/ and inbox/? A snapshot is saved first in snapshots/, so nothing is lost.")) return;
     const r = await api("/api/autopilot/reset", {}); S.since = 0; $("apLive").innerHTML = "";
-    alert(`Removed ${r.removed.length} file(s).`); refresh();
+    alert(`Removed ${r.removed.length} file(s). Saved first as snapshots/${r.snapshot}
+To undo: python app/autopilot.py --restore ${r.snapshot}`); refresh();
   };
   $("apPause").onclick = async () => { await api("/api/autopilot/pause", {on: !S.data?.pause}); refresh(); };
   document.querySelectorAll(".apquick button").forEach(b => b.onclick = () => { $("apTime").value = mmss(Number(b.dataset.s)); });
   seg("apNight", "night"); seg("apAuth", "auth");
+  $("apAuth").addEventListener("click", () => { $("apAuthNote").textContent = {
+    mock: "Mock: same timeline and rules, a script plays the agent, nothing is saved. Use it to watch the schedule work.",
+    login: "Real wake on your Claude login (~$0.04-0.32, not billed). Adds to the dashboard; never deletes.",
+    api: "Real wake billed to the API key in .env. Adds to the dashboard; never deletes."}[S.auth] || ""; });
 
   window.Auto = {
     open() { if (S.open) return; S.open = true; refresh(); tick(); },

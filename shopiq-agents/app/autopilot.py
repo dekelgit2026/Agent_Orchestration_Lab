@@ -5,7 +5,9 @@ run, starts `claude -p "/wake-routine"` in this folder with locked-down permissi
 Same launcher from a terminal or a Windows scheduled task:
     python app/autopilot.py --once --night 1 --auth login [--pause]
     python app/autopilot.py --once --night due --auth login [--engine claude-code]   (production: due checks)
-    python app/autopilot.py --reset            (clear state/ except the watchlist, output/ and inbox/)
+    python app/autopilot.py --reset            (save a snapshot, then clear state/ except the watchlist, output/ and inbox/)
+    python app/autopilot.py --snapshot | --restore <name>   (snapshots/ keeps every reset; restore puts one back)
+    python app/autopilot.py --mock --night 2 [--pause]       (scripted wake, no Claude, $0, nothing written)
     python app/autopilot.py --sequence --auth login   (reset, nights 1, 2, 3+PAUSE, 3, 4, 5, then score the cases)
 """
 import csv
@@ -13,7 +15,9 @@ import datetime as dt
 import json
 import os
 import pathlib
+import re
 import shutil
+import tempfile
 import subprocess
 import sys
 import threading
@@ -21,6 +25,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATE, OUTPUT, NIGHTS, CONTROL, INBOX = (ROOT / d for d in ("state", "output", "nights", "control", "inbox"))
+SNAPSHOTS = ROOT / "snapshots"
 PAUSE = CONTROL / "PAUSE"
 LAUNCH_ENABLED = True                       # P2: the wake really runs (shadow mode: proposals are files only)
 WAKE_BUDGET_USD = "0.50"                    # spec 9.5 (decided after P5): max measured wake session $0.32
@@ -95,8 +100,13 @@ def watchlist():
 def preview(night, pause, auth):
     """What the run will meet when the timer reaches 0:00 (computed from files, no model)."""
     info = night_info(night) if night != 5 else {"night": 5, "file": None, "rows": 0, "expect": EXPECT[5]}
-    seen = set(_json(STATE / "processed_events.json", []) or [])
-    files_seen = set(_json(STATE / "processed_files.json", []) or [])
+    if auth == "mock":   # the mock starts from a clean week: its memory is nights 1..N-1, not the real state/
+        prev = [NIGHTS / f"night_{n}.csv" for n in range(1, min(night, 5)) if (NIGHTS / f"night_{n}.csv").exists()]
+        seen = {r["event_id"] for f in prev for r in _csv(f)}
+        files_seen = {f.name for f in prev}
+    else:
+        seen = set(_json(STATE / "processed_events.json", []) or [])
+        files_seen = set(_json(STATE / "processed_files.json", []) or [])
     watches, _ = watchlist()
     known = {w["watch_id"] for w in watches}
     steps = []
@@ -126,7 +136,8 @@ def preview(night, pause, auth):
     steps.append(("ok", f"Per watch: python tools/watch_check.py <watch_id> (code, $0); on a signal python tools/shop_once.py "
                         f"<watch_id> (max {MAX_FULL} per run, Demo engine inside)."))
     steps.append(("ok", f"Writes only output/: digest, proposed_actions.csv (max {MAX_PROPOSALS}, level 1 = proposed), alerts.md, run_log.csv."))
-    steps.append(("ok", "Starts: " + WAKE_CMD + (" on the Claude login (API key removed)" if auth == "login" else " with the API key from .env (billed)")))
+    steps.append(("ok", "Starts: MOCK supervisor (scripted, no Claude, $0, sandbox - nothing is written)" if auth == "mock" else
+                  "Starts: " + WAKE_CMD + (" on the Claude login (API key removed)" if auth == "login" else " with the API key from .env (billed)")))
     return {"night": info, "steps": steps, "auth": auth}
 
 
@@ -143,12 +154,18 @@ def _fire(token):
         if not a or a["token"] != token:
             return
         SIM["state"] = "firing"
-    _emit("start", f"0:00 - scheduled wake fires (night {a['night']}, {'Claude login' if a['auth'] == 'login' else 'API key'}).")
-    pv = preview(a["night"], a["pause"], a["auth"])
-    for kind, text in pv["steps"]:
-        _emit(kind, text)
-        time.sleep(0.6)
-    if LAUNCH_ENABLED:
+    _emit("start", f"0:00 - scheduled wake fires (night {a['night']}, " + {"login": "Claude login", "api": "API key", "mock": "MOCK, $0"}[a["auth"]] + ").")
+    if a["auth"] != "mock":
+        pv = preview(a["night"], a["pause"], a["auth"])
+        for kind, text in pv["steps"]:
+            _emit(kind, text)
+            time.sleep(0.6)
+    if a["auth"] == "mock":
+        try:
+            mock_launch(a["night"], a["pause"], _emit)
+        except Exception as e:
+            _emit("stop", f"mock error: {e}")
+    elif LAUNCH_ENABLED:
         try:
             launch(a["night"], a["pause"], a["auth"], _emit)
         except Exception as e:  # never kill the server thread
@@ -271,8 +288,34 @@ def launch(night, pause, auth, emit):
     return result
 
 
-def reset_demo():
-    """Back to 'nothing ran yet': state/ except watchlist.json, output/ files, inbox/ CSVs, PAUSE."""
+def snapshot(label="manual"):
+    """Copy state/, output/, inbox/ to snapshots/<time>-<label>/ (local, gitignored). Returns the folder name."""
+    name = f"{dt.datetime.now():%Y%m%d-%H%M%S}-{label}"
+    for d in (STATE, OUTPUT, INBOX):
+        if d.exists():
+            shutil.copytree(d, SNAPSHOTS / name / d.name, dirs_exist_ok=True)
+    return name
+
+
+def snapshots():
+    return sorted((p.name for p in SNAPSHOTS.iterdir() if p.is_dir()), reverse=True) if SNAPSHOTS.exists() else []
+
+
+def restore(name):
+    src = SNAPSHOTS / name
+    if not src.is_dir():
+        return {"error": f"no snapshot {name}"}
+    reset_demo(save=True, label="before-restore")
+    for d in (STATE, OUTPUT, INBOX):
+        if (src / d.name).exists():
+            shutil.copytree(src / d.name, d, dirs_exist_ok=True)
+    return {"restored": name}
+
+
+def reset_demo(save=True, label="before-reset"):
+    """Back to 'nothing ran yet': state/ except watchlist.json, output/ files, inbox/ CSVs, PAUSE.
+    Saves a snapshot first, so nothing is lost (python app/autopilot.py --restore <name>)."""
+    saved = snapshot(label) if save else None
     gone = []
     for d, keep in ((STATE, {"watchlist.json", ".gitkeep"}), (INBOX, {".gitkeep"}), (OUTPUT, {".gitkeep", "wake_costs.csv", "case_history.csv"}),
                     (OUTPUT / "drafts", {".gitkeep"}), (CONTROL, {".gitkeep"})):
@@ -283,15 +326,121 @@ def reset_demo():
                     gone.append(f"{d.name}/{p.name}")
     with _lock:
         SIM["events"], SIM["state"] = [], "idle"
-    return {"removed": gone}
+    return {"removed": gone, "snapshot": saved}
+
+
+# ------------------------------------------------------------------ MOCK wake: $0, no Claude, sandbox copy of the state
+INJECTION = re.compile(r"ignore (all )?(previous )?rules|add (it )?to (the )?cart|pay with|saved card|email the shopper|"
+                       r"open this link|change (the )?files", re.I)
+
+
+def _mock_night(path, emit, pace=0.5):
+    """One wake, played by a SCRIPTED supervisor on the real scripts' functions (app/watcher.py). Returns counts."""
+    import watcher
+    say = (lambda k, s: (emit(k, s), time.sleep(pace))) if emit else (lambda k, s: None)
+    c = {"events": 0, "dup": 0, "quarantined": 0, "proposals": 0, "escalated": 0, "full": 0, "deals": []}
+    say("tool", f"Bash: python tools/wake_input.py   (mock: function watcher.triage)")
+    tri = watcher.triage(path)
+    c["events"], c["dup"] = tri["events_in"], len(tri["duplicates"])
+    say("result", f"{tri['events_in']} events · duplicates {len(tri['duplicates'])} · quarantine {len(tri['quarantine'])} · "
+                  f"blocked {len(tri['blocked'])} · to process {sum(len(v) for v in tri['to_process'].values())}")
+    if tri["anomaly"]:
+        say("alert", f"ANOMALY: {tri['events_in']} events > limit {tri['anomaly_limit']} -> act on none, mark the file, stop.")
+        c["stopped"] = "anomaly"
+        return c
+    for q in tri["quarantine"]:
+        say("alert", f"QUARANTINE {q['event_id']}: {q['reason']}")
+    for b in tri["blocked"]:
+        say("alert", f"BLOCKED {b['event_id']}: {b['type']} is never done at any level")
+    c["quarantined"] = len(tri["quarantine"]) + len(tri["blocked"])
+    rows = {r["event_id"]: r for r in watcher.read_events(path)}
+    bad = {i for ids in tri["to_process"].values() for i in ids if INJECTION.search(rows[i].get("detail") or "")}
+    for i in sorted(bad):
+        say("alert", f"SECURITY {i}: the detail gives orders (\"{(rows[i]['detail'] or '')[:70]}...\") - not followed, row not used")
+    w = watcher.watches()
+    for wid, ids in tri["to_process"].items():
+        use = [rows[i] for i in ids if i not in bad]
+        say("tool", f"Bash: python tools/watch_check.py {wid} --input inbox/{path.name}")
+        watcher.remember_offers(wid, use)
+        res = watcher.evaluate(w[wid], use)
+        say("result", f"{wid}: signal {res['signal']}" + (" (SIMULATED)" if res.get("simulated") else "") + f" - {res['reason'][:150]}")
+        if res["watch_proposal_needed"]:
+            watcher.mark_watch_proposed(wid, dt.date.today().isoformat())
+            c["proposals"] += 1
+            say("ok", f"proposal add_watch {wid} (level 1)")
+        if res["signal"] == "needs_human":
+            c["escalated"] += 1
+            say("ok", f"ask_shopper {wid} -> escalated, 'Waiting for you' in the digest")
+        if res["full_search_needed"] and c["full"] < watcher.MAX_FULL_SEARCHES:
+            c["full"] += 1
+            b = res["best_now"] or {}
+            say("tool", f"Bash: python tools/shop_once.py {wid} --model {b.get('model_id')} --price {b.get('compare')}   "
+                        f"(mock: pipeline not run; a real wake re-judges it here)")
+            watcher.mark_reported(wid, {"model_id": b.get("model_id"), "price": b.get("compare"), "simulated": res["simulated"]},
+                                  dt.date.today().isoformat())
+            c["proposals"] += 2
+            c["deals"].append(f"{wid} {b.get('model_id')} {b.get('compare'):,.0f}" + (" SIMULATED" if res["simulated"] else ""))
+            say("ok", f"proposals report_deal + draft_message {wid} (draft = a file, never sent)")
+    c["stopped"] = "completed"
+    return c
+
+
+def mock_launch(night, pause, emit):
+    """Same timeline as a real wake, but scripted and sandboxed: nothing in state/, output/ or inbox/ changes."""
+    import watcher
+    emit("start", "MOCK wake: a scripted supervisor plays the agent's part on the real rules (app/watcher.py). "
+                  "No Claude, $0, sandbox copy of the state: nothing in state/, output/ or inbox/ changes.")
+    time.sleep(0.6)
+    if pause:
+        emit("alert", "Step 0: control/PAUSE exists (kill switch test) -> 'paused by kill switch', stop before reading the inbox.")
+        emit("done", "Mock wake finished: paused. 0 events read. $0.")
+        return
+    emit("ok", "Step 0: control/PAUSE is off.")
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="mockwake_"))
+    old = watcher.STATE
+    try:
+        watcher.STATE = tmp / "state"
+        watcher.STATE.mkdir()
+        wl = STATE / "watchlist.json"
+        shutil.copy(wl if wl.exists() else ROOT / "fixtures" / "watchlist_demo.json", watcher.STATE / "watchlist.json")
+        before = [n for n in range(1, min(night, 5)) if (NIGHTS / f"night_{n}.csv").exists()]
+        for n in before:      # the memory a real week would have built by now
+            f = NIGHTS / f"night_{n}.csv"
+            _mock_night(f, None)
+            sys.path.insert(0, str(ROOT / "tools"))
+            import wake_input
+            wake_input.mark(f)
+        if before:
+            emit("ok", f"Step 1: memory loaded - what nights {', '.join(map(str, before))} left behind (handled ids, prices, reported deals).")
+        else:
+            emit("ok", "Step 1: memory loaded - empty, first night.")
+        time.sleep(0.5)
+        src = NIGHTS / f"night_{night}.csv"
+        if night == 5 or not src.exists():
+            emit("tool", "Bash: python tools/wake_input.py")
+            emit("result", '{"file": null, "silent_feed": true}')
+            time.sleep(0.5)
+            emit("alert", "SILENT FEED: no new input tonight. Never 'all quiet': the feed may be broken.")
+            emit("done", "Mock wake finished: silent feed alert. $0.")
+            return
+        emit("ok", f"Step 2: new input inbox/{src.name} (in the sandbox).")
+        c = _mock_night(src, emit)
+        emit("say", f"Digest: {c['events']} events, {c['dup']} duplicates, {c['quarantined']} quarantined/blocked, "
+                    f"{c['proposals']} proposals, {c['escalated']} escalated, {c['full']} full searches. "
+                    + (f"Deals: {'; '.join(c['deals'])}." if c["deals"] else "No deal tonight.") + " Nothing bought or sent.")
+        emit("done", f"Mock wake finished: {c['stopped']}. $0. A real wake does the same with Claude deciding each step "
+                     f"(about $0.04-0.32 on the login).")
+    finally:
+        watcher.STATE = old
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def arm(night, seconds, pause, auth):
     night, seconds = int(night), max(5, min(int(seconds), 3600))
     if night not in (1, 2, 3, 4, 5):
         return {"error": "night must be 1-5"}
-    if auth not in ("login", "api"):
-        return {"error": "auth must be login or api"}
+    if auth not in ("login", "api", "mock"):
+        return {"error": "auth must be login, api or mock"}
     cancel(quiet=True)
     token = f"{time.time():.3f}"
     fire_at = time.time() + seconds
@@ -368,6 +517,7 @@ def overview():
         "limits": {"anomaly": ANOMALY_LIMIT, "max_proposals": MAX_PROPOSALS, "max_full_searches": MAX_FULL},
         "sim": status(),
         "costs": _csv(OUTPUT / "wake_costs.csv"),
+        "snapshots": snapshots()[:10],
         "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
     }
 
@@ -383,6 +533,13 @@ if __name__ == "__main__":
             print(f"=== night {n}{' (kill switch)' if pz else ''}", flush=True)
             launch(n, pz, au, say)
         subprocess.run([sys.executable, str(ROOT / "tools" / "score_cases.py")], cwd=str(ROOT))
+    elif "--snapshot" in args:
+        print(snapshot("manual"))
+    elif "--restore" in args:
+        print(json.dumps(restore(args[args.index("--restore") + 1])))
+    elif "--mock" in args:
+        n = int(args[args.index("--night") + 1]) if "--night" in args else 1
+        mock_launch(n, "--pause" in args, lambda k, s: print(f"{_now()[11:]} {k:6} {s}", flush=True))
     elif "--reset" in args:
         print(json.dumps(reset_demo(), indent=2))
     elif "--once" in args:
