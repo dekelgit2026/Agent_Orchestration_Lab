@@ -24,7 +24,7 @@ best deal. Then the shopper forgot about it. Prices move, sales come and go, new
 changed.** The question of the day: *what changes when nobody presses Run?*
 
 ### 1.2 Instructor demo script
-Before class (main, or tag `shopiq-v2.0`; on a fresh clone first `python shopiq-agentspputopilot.py --restore 20261208-223419-class-baseline`), start the console:
+Before class (main, or tag `shopiq-v2.0`; on a fresh clone first run `python shopiq-agents/app/autopilot.py --restore 20261208-223419-class-baseline`), start the console:
 ```powershell
 python shopiq-agents\app\server.py --port 8767
 ```
