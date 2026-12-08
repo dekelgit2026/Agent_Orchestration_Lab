@@ -1,6 +1,7 @@
 /* Architecture view: lane diagram for Local / Operational, live + replay animation of a run, gap analysis. */
 const Arch = window.Arch = (() => {
-  let data = null, mode = "local", selected = null, speed = 350, playing = null, counts = {};
+  let data = null, mode = "local", selected = null, speed = 350, playing = null, counts = {}, zoom = 1;
+  const isAdded = n => mode === "watcher" && n.change && n.change !== "unchanged";
   const KIND_C = {supervisor: "#f472b6", check: "var(--warn)", client: "#60a5fa", output: "var(--val)", orchestrator: "var(--orch)", validator: "var(--val)", engine: "var(--store)",
                   tool: "var(--tool)", store: "var(--store)"};
   const STATUS_LBL = {ready: "Ready", partial: "Partial", missing: "Missing"};
@@ -23,38 +24,55 @@ const Arch = window.Arch = (() => {
       ? "AFTER (ShopIQ 2.0): nobody presses Run. A schedule wakes one supervisor agent that re-checks past searches with code and calls the SAME pipeline as one tool. Dimmed = unchanged from V2; click any box."
       : "What a hosted, multi-user version needs. Colour = readiness: green exists today, amber partly there, red dashed missing. Click any box for the gap.";
     $("replayBar").style.display = mode === "local" ? "" : "none";
-    $("lanes").style.gridTemplateColumns = `repeat(${d.lanes.length},1fr)`;
-    $("lanes").innerHTML = d.lanes.map(l => `<div class="lane" data-lane="${l.id}"><h4>${l.label}</h4>${
+    $("lanes").innerHTML = d.lanes.map(l => `<div class="lane" data-lane="${l.id}"><h4>${l.label}</h4><div class="lnodes">${
       d.nodes.filter(n => n.lane === l.id).map(n => {
         const c = colorOf(n);
-        return `<div class="node ${mode === "operational" ? "st-" + n.status : ""} ${n.change === "unchanged" ? "same" : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
+        return `<div class="node ${mode === "operational" ? "st-" + n.status : ""} ${mode === "watcher" && n.change === "unchanged" ? "same" : ""} ${isAdded(n) ? "added" : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
           <div class="nl">${App.esc(n.label)}</div><div class="ns">${App.esc(n.sub || "")}</div>
           ${mode === "operational" ? `<span class="badge pill ${n.status}">${STATUS_LBL[n.status]}</span>`
             : mode === "watcher" ? `<span class="badge pill ${n.change === "unchanged" ? "" : "partial"}">${App.esc(n.change)}</span>` : '<span class="cnt"></span>'}</div>`;
-      }).join("")}</div>`).join("");
-    document.querySelectorAll("#lanes .lane").forEach(l => { l.style.justifyContent = "center"; });
+      }).join("")}</div></div>`).join("");
+    applyZoom();
     document.querySelectorAll("#lanes .node").forEach(el => el.onclick = () => select(el.dataset.id));
-    requestAnimationFrame(drawWires);
     legend(); extra(); gaps();
     select(selected && d.nodes.find(n => n.id === selected) ? selected : d.nodes[mode === "local" ? 2 : mode === "watcher" ? 3 : 0].id);
     if (mode === "local") applyCounts();
   }
 
   /* ---------------- wires */
+  /* ---------------- zoom: the stage keeps its own width; scale() + a sizer give real scrollbars */
+  function applyZoom() {
+    const cv = $("canvas"), st = $("stage"), base = cv.clientWidth - 36;
+    st.style.width = base + "px";
+    st.style.transform = `scale(${zoom})`;
+    $("sizer").style.width = base * zoom + "px";
+    $("sizer").style.height = st.offsetHeight * zoom + "px";
+    $("zPct").textContent = Math.round(zoom * 100) + "%";
+    requestAnimationFrame(drawWires);
+  }
+  function setZoom(z) { zoom = Math.min(2, Math.max(0.4, Math.round(z * 10) / 10)); applyZoom(); }
+  $("zIn").onclick = () => setZoom(zoom + 0.1);
+  $("zOut").onclick = () => setZoom(zoom - 0.1);
+  $("zFit").onclick = () => { zoom = 1; applyZoom(); const h = $("stage").offsetHeight, room = window.innerHeight - 260; setZoom(h > room ? room / h : 1); };
+
+  /* ---------------- wires (vertical flow: rows top to bottom) */
   function rel(el) {
-    const c = $("canvas").getBoundingClientRect(), r = el.getBoundingClientRect();
-    return {x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height};
+    const s = $("stage").getBoundingClientRect(), r = el.getBoundingClientRect();
+    return {x: (r.left - s.left) / zoom, y: (r.top - s.top) / zoom, w: r.width / zoom, h: r.height / zoom};
   }
   function pathFor(a, b) {
     const A = rel(a), B = rel(b);
-    if (Math.abs(A.x - B.x) < 5) { // same lane: vertical, bulge out to the left
-      const top = A.y < B.y, x = A.x, y1 = top ? A.y + A.h : A.y, y2 = top ? B.y : B.y + B.h;
-      return `M${x + 18},${y1} C${x - 30},${y1 + (top ? 20 : -20)} ${x - 30},${y2 + (top ? -20 : 20)} ${x + 18},${y2}`;
+    const sameRow = Math.abs(A.y - B.y) < Math.max(A.h, B.h) * 0.6;
+    if (!sameRow) {          // different rows: bottom edge -> top edge
+      const down = B.y > A.y;
+      const x1 = A.x + A.w / 2, y1 = down ? A.y + A.h : A.y, x2 = B.x + B.w / 2, y2 = down ? B.y : B.y + B.h;
+      const dy = Math.max(30, Math.abs(y2 - y1) / 2) * (down ? 1 : -1);
+      return `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
     }
-    const fwd = B.x > A.x;
-    const x1 = fwd ? A.x + A.w : A.x, y1 = A.y + A.h / 2, x2 = fwd ? B.x : B.x + B.w, y2 = B.y + B.h / 2;
-    const dx = Math.max(40, Math.abs(x2 - x1) / 2) * (fwd ? 1 : -1);
-    return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+    // same row: arc over the top, so it never runs through the boxes between
+    const x1 = A.x + A.w / 2, x2 = B.x + B.w / 2, y = Math.min(A.y, B.y);
+    const lift = 22 + Math.min(40, Math.abs(x2 - x1) / 8);
+    return `M${x1},${y} C${x1},${y - lift} ${x2},${y - lift} ${x2},${y}`;
   }
   function drawWires() {
     const d = data[mode], svg = $("wires");
@@ -64,12 +82,17 @@ const Arch = window.Arch = (() => {
       const a = $("n-" + e.from), b = $("n-" + e.to);
       if (!a || !b) return "";
       const p = pathFor(a, b);
-      return `<path id="w-${e.from}--${e.to}" class="k-${e.kind || "plain"}" d="${p}" ${e.id === "loop" ? 'style="opacity:.0"' : ""}/>`;
+      const nw = mode === "watcher" && [e.from, e.to].some(id => isAdded(d.nodes.find(n => n.id === id) || {}));
+      return `<path id="w-${e.from}--${e.to}" class="k-${e.kind || "plain"}${nw ? " k-new" : ""}" d="${p}" ${e.id === "loop" ? 'style="opacity:.0"' : ""}/>`;
     }).join("");
   }
-  window.addEventListener("resize", () => data && document.querySelector("#v-arch.on") && drawWires());
+  window.addEventListener("resize", () => data && document.querySelector("#v-arch.on") && applyZoom());
 
   function legend() {
+    if (mode === "watcher") { $("archLegend").innerHTML = ""; $("replayBar").style.display = "";
+      $("replayBar").querySelectorAll(".runpick,#replayBtn,#speedSeg").forEach(x => x.style.display = "none");
+      $("archLegend").innerHTML = `<span><i class="sw" style="background:#f472b6"></i>added in 2.0</span><span><i class="sw" style="background:transparent;border:1px dashed var(--muted)"></i>unchanged from V2</span><span><i class="sw" style="background:#f472b6;height:2px"></i>new wiring</span>`; return; }
+    $("replayBar").querySelectorAll(".runpick,#replayBtn,#speedSeg").forEach(x => x.style.display = "");
     $("archLegend").innerHTML = mode === "local"
       ? `<span><i class="sw" style="background:var(--orch)"></i>orchestrator</span><span><i class="sw" style="background:var(--flight)"></i>scout</span><span><i class="sw" style="background:var(--hotel)"></i>deals</span><span><i class="sw" style="background:var(--act)"></i>reviews</span><span><i class="sw" style="background:var(--guide)"></i>recommender</span><span><i class="sw" style="background:var(--val)"></i>validator</span><span><i class="sw" style="background:var(--warn)"></i>re-delegation</span>`
       : "";

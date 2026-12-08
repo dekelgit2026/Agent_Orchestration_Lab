@@ -592,12 +592,20 @@
         "label": "Code checks (new, $0)"
       },
       {
-        "id": "pipe",
-        "label": "Pipeline (unchanged V2)"
-      },
-      {
         "id": "mem",
         "label": "Memory & output (new)"
+      },
+      {
+        "id": "pipectl",
+        "label": "Pipeline control (unchanged V2)"
+      },
+      {
+        "id": "pipe",
+        "label": "Pipeline agents (unchanged V2)"
+      },
+      {
+        "id": "data",
+        "label": "Tools & data (unchanged V2)"
       }
     ],
     "nodes": [
@@ -683,7 +691,7 @@
       },
       {
         "id": "orchestrator",
-        "lane": "pipe",
+        "lane": "pipectl",
         "label": "Shop orchestrator",
         "sub": "same code, called as one tool",
         "kind": "orchestrator",
@@ -733,7 +741,7 @@
       },
       {
         "id": "validator",
-        "lane": "pipe",
+        "lane": "pipectl",
         "label": "Validator",
         "sub": "tools/check_shop.py",
         "kind": "validator",
@@ -770,6 +778,56 @@
         "change": "same person, new role",
         "file": "Autopilot tab · review_sheet.csv",
         "desc": "No longer types the need; reviews proposals. Agreement numbers feed the promotion gate (spec §9.8)."
+      },
+      {
+        "id": "src-zap",
+        "lane": "data",
+        "label": "Zap compare",
+        "sub": "zap.co.il (fixture)",
+        "kind": "tool",
+        "file": "app/tools.py: zap_compare",
+        "desc": "Israeli price-comparison data per model. Fixture in the lab; can be switched off with fault injection.",
+        "change": "unchanged"
+      },
+      {
+        "id": "src-retail",
+        "lane": "data",
+        "label": "Israeli retailers",
+        "sub": "KSP, Ivory, Bug, Walla Shops...",
+        "kind": "tool",
+        "file": "app/tools.py: retailer_search",
+        "desc": "Per-retailer offers. Fixture in the lab.",
+        "change": "unchanged"
+      },
+      {
+        "id": "web-fallback",
+        "lane": "data",
+        "label": "Web fallback (Tier 2)",
+        "sub": "allowlist; no Amazon/AliExpress/eBay",
+        "kind": "tool",
+        "file": "app/tools.py: WEB_SOURCES",
+        "desc": "Unlocked in code only after an agent's Tier-1 tools all failed. Shops: zap, wallashops, ksp, ivory, bug, payngo, lastprice, shekem-electric. Specs: manufacturers + notebookcheck. Reviews: zap, notebookcheck, rtings, techradar, pcmag, tomsguide. Terms of each site: NOT verified by the builder.",
+        "change": "unchanged"
+      },
+      {
+        "id": "db",
+        "lane": "data",
+        "label": "SQLite store",
+        "sub": "catalog, offers (6h TTL), reviews",
+        "kind": "store",
+        "file": "app/db.py, data/shopiq.db",
+        "desc": "Brands, models, specs, aliases (stable) + offers with an expiry (volatile) + review summaries. price_cache answers repeat searches inside the TTL; every run writes back what it learned (origin run/web). Used by every full search the wake starts (shop_once.py -> orchestrator). Note: the watcher's own memory is separate JSON in state/, so there are two price memories (see Operational).",
+        "change": "unchanged"
+      },
+      {
+        "id": "trace",
+        "lane": "data",
+        "label": "Run folder",
+        "sub": "runs/<id>/",
+        "kind": "store",
+        "file": "runs/",
+        "desc": "need.json, scout/deals/reviews/recommendation.json (exactly what the validator read), agent_runs.json, final.json, trace.jsonl.",
+        "change": "unchanged"
       }
     ],
     "edges": [
@@ -859,6 +917,41 @@
         "from": "out",
         "to": "shopper",
         "kind": "output"
+      },
+      {
+        "from": "product-scout",
+        "to": "db",
+        "kind": "tool"
+      },
+      {
+        "from": "deal-hunter",
+        "to": "db",
+        "kind": "tool"
+      },
+      {
+        "from": "review-analyst",
+        "to": "db",
+        "kind": "tool"
+      },
+      {
+        "from": "deal-hunter",
+        "to": "src-zap",
+        "kind": "tool"
+      },
+      {
+        "from": "deal-hunter",
+        "to": "src-retail",
+        "kind": "tool"
+      },
+      {
+        "from": "product-scout",
+        "to": "web-fallback",
+        "kind": "tool"
+      },
+      {
+        "from": "orchestrator",
+        "to": "trace",
+        "kind": "store"
       }
     ]
   }

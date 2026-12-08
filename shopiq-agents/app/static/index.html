@@ -121,7 +121,10 @@
       </div>
       <div class="archwrap">
         <div>
-          <div class="canvas" id="canvas"><svg class="wires" id="wires"></svg><div class="lanes" id="lanes"></div></div>
+          <div class="zoombar"><button class="btn sm" id="zOut" title="zoom out">&minus;</button><span class="mono" id="zPct">100%</span><button class="btn sm" id="zIn" title="zoom in">+</button><button class="btn sm" id="zFit" title="fit the whole diagram">Fit</button></div>
+          <div class="canvas" id="canvas">
+            <div class="sizer" id="sizer"><div class="stage" id="stage"><svg class="wires" id="wires"></svg><div class="lanes vert" id="lanes"></div></div></div>
+          </div>
           <div class="caption" id="caption"><span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span></div>
         </div>
         <div class="grid">
