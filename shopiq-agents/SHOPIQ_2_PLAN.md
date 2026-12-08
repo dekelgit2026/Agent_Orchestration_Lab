@@ -1,6 +1,6 @@
 # ShopIQ 2.0 — the Deal Watcher (autonomous layer) · plan v0.1
 
-Branch `shopiq-2.0` · status **planning, nothing built** · 8 Dec 2026
+Branch `shopiq-2.0` · status **planning, decisions taken (§8), nothing built** · 8 Dec 2026
 Built with the Meeting 9 **layer kit** (`unattended-spec`, `make-nights`, `wake-routine`), so the class can repeat the
 same steps on their own Meeting 8 system.
 
@@ -25,20 +25,24 @@ It never buys, never logs in, never contacts a shop. In shadow mode it does not 
 
 ```mermaid
 flowchart TD
-    SCH[Windows Task Scheduler<br/>or console 'Run now'] --> W[tools/wake.py<br/>wake routine]
+    SCH[Windows Task Scheduler → claude -p /wake-routine<br/>or console 'Run now'] --> W[Claude follows the kit's<br/>wake-routine skill]
     W --> K{control/PAUSE?}
     K -- yes --> AL[alerts.md + log, stop]
     K -- no --> MEM[load state/:<br/>processed ids, watchlist, price memory]
     MEM --> IN[input: due watch checks<br/>or inbox/night_N.csv]
     IN --> CHK{anomaly? malformed?<br/>unknown watch? duplicate?}
-    CHK --> PC[1 cheap price re-check per watch<br/>deal-hunter only, cache → connectors]
+    CHK --> PC[1 python tools/watch_check.py<br/>cheap price re-check, code]
     PC --> SIG{signal vs baseline?<br/>drop ≥ X% · new fit · back in stock · sale window}
     SIG -- no --> REC[record 'no change']
-    SIG -- yes --> FULL[2 full ShopIQ pipeline<br/>orchestrate(run), cost-capped]
+    SIG -- yes --> FULL[2 python tools/shop_once.py<br/>full ShopIQ pipeline, cost-capped]
     FULL --> ACT[map to action table §9.3<br/>apply authority level]
     ACT --> OUT[output/: digest, proposed_actions.csv,<br/>alerts.md, run_log.csv]
     REC --> OUT
 ```
+
+**Claude is the routine, code does the facts.** The scheduled Claude session follows the kit skill step by step; every
+number (price, drop %, signal) comes from the two scripts, never from Claude's own reading. Claude decides, maps to
+the action table and writes the digest.
 
 **Two-step check keeps it cheap:** step 1 is code + cache (Demo $0; live ≈ one Haiku deal-hunter call per watch).
 Step 2, the full pipeline (≈ $0.03–0.07 live), runs only when step 1 found a signal, and at most N times per wake.
@@ -52,12 +56,15 @@ Step 2, the full pipeline (≈ $0.03–0.07 live), runs only when step 1 found a
 | `tools/build_watchlist.py` | Python | past custom runs → `state/watchlist.json` (dedupe, baseline pick + price, expiry) | 2 |
 | `nights/night_1..4.csv`, `nights/NIGHTS.md` | CSV, MD | test nights built from real runs and fixtures | 2 `/make-nights` |
 | `autonomy_cases.csv` | CSV | A1–A12 + ShopIQ cases | 2 |
-| `tools/wake.py` | Python | the wake routine in code, same steps 0–7 as the kit skill | 3 |
-| `app/watcher.py` | Python | price re-check, signal rules, action mapping, digest writer | 3 |
+| `.claude/skills/wake-routine/SKILL.md` | MD | **the wake routine** (kit skill, run by Claude); a ShopIQ note says which scripts are the entry points | 3 |
+| `tools/watch_check.py` | Python | step 1: price re-check for one watch → JSON with baseline, now, drop %, signal, evidence | 3 |
+| `tools/shop_once.py` | Python | step 2: run the full pipeline for one watch (engine from §9, Demo by default) → `runs/<id>/` | 3 |
+| `app/watcher.py` | Python | shared signal rules + state helpers used by both scripts | 3 |
+| `.claude/settings.json` (permissions) | JSON | allow only Read/Write in this folder and `python tools/watch_check.py` / `shop_once.py`; deny everything else — blocked actions enforced by permissions, not the prompt | 3 |
 | `state/` (`processed_events.json`, `processed_files.json`, `watchlist.json`, `price_memory.json`) | JSON | memory: handled / learned | 3 |
 | `state/sales_calendar.json` | JSON | sale windows **entered by the shopper** (we do not invent dates) | 3 |
 | `control/PAUSE` | empty file | kill switch | 4 |
-| `start_wake.ps1` + `tools/register_task.ps1` | PowerShell | run once / register a daily Windows scheduled task | 4 |
+| `start_wake.ps1` + `tools/register_task.ps1` | PowerShell | run `claude -p "/wake-routine"` once (login, no API key) / register a daily Windows scheduled task | 4 |
 | `output/digest_<date>.md`, `proposed_actions.csv`, `alerts.md`, `run_log.csv` | MD, CSV | what the shopper and the owner read | 3–5 |
 | `app/static/` new **Autopilot** tab | JS, HTML | watchlist, last digest, pause switch, "Run now" | 4 |
 | `tests/test_watcher.py` | Python | autonomy cases as unit tests, Demo engine | 5 |
@@ -66,8 +73,9 @@ Step 2, the full pipeline (≈ $0.03–0.07 live), runs only when step 1 found a
 ## 4. Draft of spec section 9 (to be confirmed in `/unattended-spec`)
 
 **9.1 Purpose / entry point.** Wakes daily, decides whether any past search has a better deal than when the shopper
-last looked, so that the shopper hears about real savings without searching again. Entry point per watch:
-`orchestrator.orchestrate(Run(req))` with the watch's saved request. Owner: the instructor (you).
+last looked, so that the shopper hears about real savings without searching again. The routine is Claude following
+`/wake-routine`; entry points per watch: `python tools/watch_check.py <watch_id>` then, on a signal,
+`python tools/shop_once.py <watch_id>`. Owner: the instructor (you).
 
 **9.2 Trigger.** Windows scheduled task, daily 08:00 (twice daily inside a sale window). If it does not fire: the next
 run sees `last_run` older than 36 h and writes a MISSED RUN alert first.
@@ -105,7 +113,7 @@ deal). It moves down after one critical error.
 | New fit | a model now meets the must-haves within budget that did not before | same as the pipeline's success ladder |
 | Back in stock | baseline pick was out of stock, now in stock with a known price | |
 | Better alternative | a near miss dropped into the budget | |
-| Sale window | today is inside a window in `sales_calendar.json` → lower thresholds, check twice a day | dates from the shopper |
+| Sale window | today is inside a window in `sales_calendar.json` → lower thresholds, check twice a day | dates from the shopper; **the calendar starts empty** |
 The judgement (still recommended? worth it for this use?) stays with the recommender, as in V2.
 
 ## 6. Build phases (each ends with a gate, matching the kit)
@@ -121,9 +129,11 @@ The judgement (still recommended? worth it for this use?) stays with the recomme
 | P7 | Class kit: a short student guide mapping each kit step to this example | a student can follow it | $0 |
 
 ## 7. Risks and honest limits
-- **Demo prices never move.** Fixtures are static, so a price drop in Demo must be simulated. Proposal: night files may
-  contain price-change rows tagged `SIM-` (like the kit's `SYN-` injection), derived from a real offer row with only the
-  price changed, and always labelled "simulated" in the digest. [to decide]
+- **Demo prices never move.** Fixtures are static, so Demo nights contain price-change rows tagged `SIM-` (like the
+  kit's `SYN-` injection): a real offer row copied with only the price changed, labelled "simulated" in every digest.
+- **A Claude-run routine is less predictable than code.** Mitigations: the facts come from scripts, permissions deny
+  every other tool, the autonomy cases are run several times, and the run log records each wake's tool calls.
+- **Each wake uses your Claude login quota** (no API bill). Measure one wake in P2 and set the cadence from that.
 - **Real deals need live checks.** The real catalog is a snapshot; a true price drop needs the web (paid) or a fresh
   snapshot. Live wakes stay on the Claude login and are announced before running.
 - **Cloud schedules cannot reach localhost.** The scheduler must run on the same laptop (Windows Task Scheduler).
@@ -131,10 +141,9 @@ The judgement (still recommended? worth it for this use?) stays with the recomme
   expire after 90 days, and `state/` + `output/` stay git-ignored.
 - **Seasonality is not invented.** Sale dates come from the shopper's calendar file, not from the model.
 
-## 8. Decisions needed before P1
-1. Who runs the wake routine: **code** (`tools/wake.py`, deterministic and free) or **Claude** following the kit's
-   `/wake-routine` skill (closer to what students do, costs a session per wake)? Recommendation: code for ShopIQ, with
-   the kit skill shown as the student path; both follow the same 8 steps.
-2. Watch scope: auto-propose **every** past custom search (level 1, shopper confirms) or only searches the shopper starred?
-3. May Demo nights contain `SIM-` price-change rows?
-4. Sale windows: will you provide the calendar (e.g. holiday sales, Black Friday), or start with none?
+## 8. Decisions (8 Dec 2026)
+1. **Wake runner: Claude via the kit's `/wake-routine` skill**, started by the scheduler with `claude -p` on the Claude
+   login. Same path as the students; code scripts supply every fact.
+2. **Watch scope: every past custom search** is proposed as a watch (level 1); the shopper confirms or removes it. 90-day expiry.
+3. **Demo nights may contain `SIM-` price-change rows**, always labelled simulated.
+4. **Sale calendar starts empty**; the mechanism is built, dates are added later by the shopper.
