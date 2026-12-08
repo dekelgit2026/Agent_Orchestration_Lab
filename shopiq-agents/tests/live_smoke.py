@@ -1,4 +1,4 @@
-"""One live run against the running server (costs API money, capped at $0.20 by the run budget).
+"""One live run against the running server (costs API money, capped at $0.50 by the run budget).
 Usage: python tests/live_smoke.py [R1|S1|...] [--proceed]    (server must be running on :8766 with an API key)"""
 import json
 import sys

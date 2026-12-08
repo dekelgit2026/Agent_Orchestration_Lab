@@ -3,3 +3,16 @@ runs/*/
 data/*.db
 data/*.db-journal
 __pycache__/
+# ShopIQ 2.0 Deal Watcher: runtime state and outputs stay on this machine (personal shopping history)
+inbox/*
+state/*
+control/*
+output/*
+output/drafts/*
+!inbox/.gitkeep
+!state/.gitkeep
+!control/.gitkeep
+!output/.gitkeep
+!output/drafts/
+!output/drafts/.gitkeep
+snapshots/

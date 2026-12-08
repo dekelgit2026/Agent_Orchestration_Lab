@@ -1,6 +1,6 @@
 # Agent Orchestration Lab — architecture map
 
-Status as of **3 Dec 2026** (V2 on both systems). This file maps every step of each orchestration to the files that
+Status as of **3 Dec 2026** (V2 on both systems); **§7 added 8 Dec 2026 on branch `shopiq-2.0`** (ShopIQ 2.0 Deal Watcher). This file maps every step of each orchestration to the files that
 implement it, then lists what changed and what is still open.
 
 - [1. Repository layout](#1-repository-layout)
@@ -9,6 +9,7 @@ implement it, then lists what changed and what is still open.
 - [4. Trip planner — parallel fan-out](#4-trip-planner--parallel-fan-out)
 - [5. Changes and fixes covered](#5-changes-and-fixes-covered)
 - [6. Open issues and gaps](#6-open-issues-and-gaps)
+- [7. ShopIQ 2.0 — Deal Watcher (unattended layer)](#7-shopiq-20--deal-watcher-unattended-layer)
 
 ---
 
@@ -285,3 +286,43 @@ Tests: ShopIQ 22, Travel 31, all pass on the Demo engine (3 Dec 2026).
 | Guardrails | prompt rules + injection flagging, read-only tools | code-level sanitising, structured outputs, red-team set in CI |
 | Validator | deterministic checks | price re-check before display, evidence freshness |
 | Code reuse | `fx.py`, `mcp_server.py` duplicated in both labs | one shared package if the labs merge further |
+
+---
+
+## 7. ShopIQ 2.0 — Deal Watcher (unattended layer)
+
+Branch `shopiq-2.0`. Built with the layer kit (`unattended-spec`, `make-nights`, `wake-routine`). The V2 pipeline of
+§3 is **unchanged**; 2.0 adds a trigger, **one supervisor agent above the pipeline** (a Claude session running
+`/wake-routine`), code checks, and memory. Full story for class: `shopiq-agents/DEAL_WATCHER_CLASS_GUIDE.md`;
+in the console: Architecture → Local / Operational × Before / After.
+
+### Step → files
+| Step | What happens | Files |
+|---|---|---|
+| Trigger | in-app timer, Windows task, or a terminal | `app/autopilot.py` (`arm`, `launch`, `--once`, `--sequence`), `start_wake.ps1`, `schedule_wake.ps1` |
+| Input | due checks from the watchlist (production) or a test night | `tools/build_watchlist.py` (`--due`, `--demo`), `nights/night_1-4.csv`, `nights/NIGHTS.md`, `inbox/` |
+| Permissions | allow-list, `dontAsk`, web off, no MCP, $0.50 cap | `app/autopilot.py: wake_cmd()` |
+| 0. Kill switch | `control/PAUSE` -> log and stop | `control/`, Autopilot Kill switch button |
+| 1-3. Memory, input checks | flood > 20, duplicates, quarantine, blocked rows | `tools/wake_input.py`, `app/watcher.py: triage()`, `state/processed_*.json` |
+| 4. Decide per watch | deal rules (drop ≥ max(5 %, 100 ILS), new fit, needs human, refresh) | `tools/watch_check.py`, `app/watcher.py: evaluate()`, `state/price_memory.json`, `state/watch_proposals.json` |
+| 4. Re-judge | the unchanged pipeline once per signal, max 3 per wake | `tools/shop_once.py` -> `app/orchestrator.py` (§3), `state/reported_deals.json`, `state/refreshes.json`, `state/wake_counters.json` |
+| 5-6. Act and record | level-1 proposals, drafts as files, digest, alerts, run log | `output/proposed_actions.csv`, `output/drafts/`, `output/digest_*.md`, `output/alerts.md`, `output/run_log.csv`, `output/wake_costs.csv` |
+| Rules for the agent | | `shopiq-agents/CLAUDE.md` ("Deal Watcher"), `.claude/skills/wake-routine/SKILL.md`, `spec.md` §9 |
+| Test and decide | cases scored by code, review sheet, decision | `tools/score_cases.py`, `autonomy_cases.csv`, `tools/make_review_sheet.py`, `review_sheet.csv`, `decision_record.md`, `tests/test_watcher.py` |
+| Console | dashboard, simulator, live stream | `app/static/autopilot.{js,css}`, `app/static/arch.js`, `app/architecture.json` (`watcher`, `operational2`) |
+
+### Results (8 Dec 2026)
+20 wakes on the Claude login: night 2 and the kill switch fired by a Windows task; 16/16 autonomy cases pass, the
+11 critical ones 3 test weeks in a row; one live wake on due checks found a real deal. Wake session $0.04-0.32
+(cap $0.50). Decision: stay in shadow mode (no reviewer yet, < 10 deal proposals per action).
+
+### 2.0 gaps
+| # | Issue | Evidence | Next step |
+|---|---|---|---|
+| W1 | **Two price memories**: pipeline SQLite cache (TTL) and `state/price_memory.json` (no TTL) | design, §7 After view | one store (Operational After: "Watch state") |
+| W2 | Pipeline run budget checked **after** the spend | live refresh search: $0.33 with a $0.20 budget (P5) | check the estimate before each agent call |
+| W3 | Demo and live judge the same model differently (Acer L6: acceptable vs not recommended) | P2-P4 vs P5 | promote only on reviewed live proposals |
+| W4 | No reviewer has filled `review_sheet.csv` | P6 | someone who did not build it reviews ≥ 10 live `report_deal` |
+| W5 | The trigger lives on one laptop (logged on, power settings) | P3: task skipped on battery until fixed | hosted scheduler (Operational After) |
+| W6 | Night fixtures are dated in the future; dates from inputs leaked into state once | P5 | state dates now use the real clock; fixtures kept as they are |
+| W7 | `ask_shopper` / `needs_human` / `escalate` action names vary between wakes | proposals CSV | fixed: vocabulary listed in CLAUDE.md (8 Dec); confirm on the next wakes |

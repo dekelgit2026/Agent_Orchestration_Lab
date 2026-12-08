@@ -6,6 +6,7 @@
 <title>ShopIQ · Agent Console</title>
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="stylesheet" href="/static/shop.css">
+<link rel="stylesheet" href="/static/autopilot.css">
 </head>
 <body>
 <div class="shell">
@@ -16,6 +17,7 @@
     <button class="navbtn" data-view="arch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="8.5" y="14" width="7" height="7" rx="2"/><path d="M6.5 10v2h11v-2M12 12v2"/></svg>Architecture</button>
     <button class="navbtn" data-view="inspect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8 11h6M11 8v6"/></svg>Run Inspector</button>
     <button class="navbtn" data-view="runs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Runs &amp; Scorecard</button>
+    <button class="navbtn" data-view="auto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/></svg>Autopilot <span class="newtag">2.0</span></button>
     <div class="navsep"></div>
     <div class="ptitle" style="padding:0 8px;margin:0">Systems</div>
     <div class="sysswitch">
@@ -109,7 +111,8 @@
     <section class="view" id="v-arch">
       <div class="vhead">
         <div><h1>Architecture</h1><p id="archSub">How the orchestration is wired. Replay a run to watch delegation, tool calls, validation and re-delegation move through it.</p></div>
-        <div class="right"><div class="seg" id="archMode"><button data-v="local" class="on">Local (today)</button><button data-v="operational">Operational (to ship)</button></div></div>
+        <div class="right"><div class="seg" id="archScope"><button data-v="local" class="on">Local (today)</button><button data-v="ops">Operational (to ship)</button></div>
+          <div class="seg" id="archEra"><button data-v="before" class="on" title="V2, Meeting 8: the shopper presses Run">Before · V2</button><button data-v="after" title="ShopIQ 2.0 Deal Watcher: a schedule presses Run">After · 2.0</button></div></div>
       </div>
       <div class="archbar" id="replayBar">
         <div class="runpick"><span class="muted" style="font-size:12.5px">Replay run</span><select class="f" id="replaySel"></select></div>
@@ -119,7 +122,10 @@
       </div>
       <div class="archwrap">
         <div>
-          <div class="canvas" id="canvas"><svg class="wires" id="wires"></svg><div class="lanes" id="lanes"></div></div>
+          <div class="zoombar"><button class="btn sm" id="zOut" title="zoom out">&minus;</button><span class="mono" id="zPct">100%</span><button class="btn sm" id="zIn" title="zoom in">+</button><button class="btn sm" id="zFit" title="fit the whole diagram">Fit</button></div>
+          <div class="canvas" id="canvas">
+            <div class="sizer" id="sizer"><div class="stage" id="stage"><svg class="wires" id="wires"></svg><div class="lanes vert" id="lanes"></div></div></div>
+          </div>
           <div class="caption" id="caption"><span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span></div>
         </div>
         <div class="grid">
@@ -144,10 +150,91 @@
       <div class="vhead"><div><h1>Runs &amp; Scorecard</h1><p>Every saved run. Compare the orchestrator with the single-agent baseline on the same case and engine.</p><p id="dbStats" class="muted" style="font-size:12.5px"></p></div></div>
       <div class="panel" id="runsBox"><div class="empty">Loading...</div></div>
     </section>
+
+    <!-- ======================= AUTOPILOT (ShopIQ 2.0 Deal Watcher) -->
+    <section class="view" id="v-auto">
+      <div class="vhead">
+        <div><h1>Autopilot <span class="muted" style="font-weight:400">· Deal Watcher</span></h1>
+          <p>Wakes on a schedule, re-checks the shopper's past searches and proposes deals. Shadow mode: every action is a proposal (level 1); nothing is bought or sent.</p></div>
+        <div class="right">
+          <span class="pill" id="apMode">SHADOW · LEVEL 1</span>
+          <button class="btn sm" id="apReset" title="clear state/ (except the watchlist), output/ and inbox/ - back to 'nothing ran yet'">Reset demo state</button>
+          <button class="btn sm" id="apPause" title="control/PAUSE - the kill switch">Kill switch: off</button>
+        </div>
+      </div>
+      <div class="apbanner" id="apBanner"></div>
+
+      <div class="ap-top">
+        <div class="panel">
+          <div class="ptitle">B · Scheduler simulator</div>
+          <label class="f">Input that will arrive</label>
+          <div class="seg" id="apNight"><button data-v="1" class="on">Night 1</button><button data-v="2">Night 2</button><button data-v="3">Night 3</button><button data-v="4">Night 4</button><button data-v="5">Night 5 (none)</button></div>
+          <div class="apnightnote muted" id="apNightNote"></div>
+          <div class="row2">
+            <div><label class="f">Wake in (mm:ss)</label><input class="f" id="apTime" value="03:00"></div>
+            <div><label class="f">Quick</label><div class="apquick"><button class="btn sm" data-s="30">0:30</button><button class="btn sm" data-s="180">3:00</button><button class="btn sm" data-s="600">10:00</button></div></div>
+          </div>
+          <label class="f">Wake runs on</label>
+          <div class="seg" id="apAuth"><button data-v="mock" class="on" title="scripted supervisor, no Claude, $0, sandbox: nothing is written">Mock ($0)</button><button data-v="login" title="real wake: claude -p on your login">Claude login</button><button data-v="api">API key (.env)</button></div>
+          <div class="muted" id="apAuthNote" style="font-size:12px;margin-top:6px">Mock: same timeline and rules, a script plays the agent, nothing is saved. Use it to watch the schedule work.</div>
+          <label class="tog" style="margin-top:10px"><input type="checkbox" id="apPauseRun">Test the kill switch on this run</label>
+          <div class="aparm"><button class="btn primary" id="apArm">Arm the scheduler</button><button class="btn" id="apCancel" disabled>Cancel</button></div>
+          <div class="muted" style="font-size:11.5px;margin-top:8px">The timer runs in the server: close this tab and the wake still fires. Same command as the real 08:00 scheduled task.</div>
+        </div>
+
+        <div class="panel apclockp">
+          <div class="ptitle">Next wake <span class="pill" id="apState" style="margin-left:auto">IDLE</span></div>
+          <div class="apclock">
+            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="arc" id="apArc"/></svg>
+            <div class="apclocktxt"><b id="apCount">--:--</b><small id="apCountSub">not armed</small></div>
+          </div>
+          <div class="ptitle" style="margin-top:6px">When it reaches 0:00</div>
+          <ol class="apsteps" id="apPreview"><li class="muted">Arm the scheduler to see what the run will meet.</li></ol>
+        </div>
+
+        <div class="panel">
+          <div class="ptitle">Live run <span class="muted" style="text-transform:none;letter-spacing:0;margin-left:auto" id="apLiveSub">as if you're not there</span></div>
+          <div class="aplive" id="apLive"><div class="empty">Nothing running. Arm the scheduler and watch the wake here.</div></div>
+        </div>
+      </div>
+
+      <div class="ptitle" style="margin:22px 0 10px">A · Dashboard</div>
+      <div class="kpis apkpis" id="apKpis"></div>
+
+      <div class="panel" style="margin-top:16px">
+        <div class="ptitle">Night timeline <span class="muted" style="text-transform:none;letter-spacing:0;margin-left:auto">from output/run_log.csv · expected outcome from nights/NIGHTS.md</span></div>
+        <div class="aptimeline" id="apTimeline"></div>
+      </div>
+
+      <div class="ap-two">
+        <div class="panel">
+          <div class="ptitle">Watchlist <span class="muted mono" id="apWsrc" style="text-transform:none;letter-spacing:0;margin-left:auto"></span></div>
+          <div id="apWatch"></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle">Alerts</div>
+          <div id="apAlerts"></div>
+          <div class="ptitle" style="margin-top:16px">Latest digest <span class="muted" style="text-transform:none;letter-spacing:0;margin-left:auto">what the shopper reads</span></div>
+          <div id="apDigest"></div>
+        </div>
+      </div>
+
+      <div class="ap-two">
+        <div class="panel">
+          <div class="ptitle">Proposals to review <span class="muted" style="text-transform:none;letter-spacing:0;margin-left:auto">your Y/N feeds the promotion gate</span></div>
+          <div id="apProps"></div>
+        </div>
+        <div class="panel">
+          <div class="ptitle">Autonomy cases <span class="muted" id="apCasesSub" style="text-transform:none;letter-spacing:0;margin-left:auto"></span></div>
+          <div id="apCases"></div>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 <script src="/static/app.js"></script>
 <script src="/static/arch.js"></script>
 <script src="/static/inspector.js"></script>
+<script src="/static/autopilot.js"></script>
 </body>
 </html>

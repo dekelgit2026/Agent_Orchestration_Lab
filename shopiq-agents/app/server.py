@@ -34,10 +34,13 @@ load_env()
 import db  # noqa: E402
 import engines  # noqa: E402
 import orchestrator  # noqa: E402
+import autopilot  # noqa: E402
+sys.path.insert(0, str(APP.parent / "tools"))
+import build_watchlist  # noqa: E402
 
 db.init()
 
-PORT = int(os.environ.get("SHOPIQ_PORT", "8766"))
+PORT = int(sys.argv[sys.argv.index("--port") + 1]) if "--port" in sys.argv else int(os.environ.get("SHOPIQ_PORT", "8766"))
 
 LAPTOP = {"category": "laptop", "query": "light laptop for office work and travel", "must_haves_text": "ram_gb >= 16, weight_kg <= 1.6, screen_in between 13-15.6",
           "brands": "", "priority": "balanced", "notes": ""}
@@ -125,6 +128,10 @@ class H(BaseHTTPRequestHandler):
             self._json({"engines": engines.engine_status(refresh), "presets": PRESETS, "real_catalog": db.real_info()})
         elif p == "/api/runs":
             self._json(list_runs())
+        elif p == "/api/autopilot":
+            self._json(autopilot.overview())
+        elif p == "/api/autopilot/sim":
+            self._json(autopilot.status(int(parse_qs(u.query).get("since", ["0"])[0])))
         elif p.startswith("/api/runs/"):
             rid = p.split("/")[3]
             since = int(parse_qs(u.query).get("since", ["0"])[0])
@@ -140,16 +147,34 @@ class H(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/runs":
-            return self._json({"error": "not found"}, 404)
+        path = urlparse(self.path).path
         n = int(self.headers.get("Content-Length", 0))
         req = json.loads(self.rfile.read(n) or b"{}")
+        if path.startswith("/api/autopilot/"):
+            return self._autopilot(path.rsplit("/", 1)[1], req)
+        if path != "/api/runs":
+            return self._json({"error": "not found"}, 404)
         eng = req.get("engine", "demo")
         st = engines.engine_status()
         if eng not in st or not st[eng]["available"]:
             return self._json({"error": f"engine '{eng}' not available: {st.get(eng, {}).get('note')}"}, 400)
         run = orchestrator.start(req)
         self._json({"id": run.id})
+
+    def _autopilot(self, action, req):
+        if action == "arm":
+            out = autopilot.arm(req.get("night", 1), req.get("seconds", 180), req.get("pause", False), req.get("auth", "login"))
+        elif action == "cancel":
+            out = autopilot.cancel()
+        elif action == "reset":
+            out = autopilot.reset_demo()
+        elif action == "pause":
+            out = autopilot.set_pause(bool(req.get("on")))
+        elif action == "watch" and req.get("decision") in ("confirmed", "removed"):
+            out = {"ok": build_watchlist.decide(str(req.get("watch_id")), req["decision"])}
+        else:
+            return self._json({"error": "unknown autopilot action"}, 404)
+        self._json(out, 400 if isinstance(out, dict) and out.get("error") else 200)
 
 
 def load_run_from_disk(d):
