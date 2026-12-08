@@ -1,0 +1,196 @@
+{
+  "built_at": "2026-12-08T11:10:12",
+  "expiry_days": 90,
+  "watches": [
+    {
+      "watch_id": "W-30c47b",
+      "status": "proposed",
+      "search": {
+        "category": "laptop",
+        "query": "light laptop for office work and travel",
+        "must_haves": "ram_gb >= 8",
+        "budget": 1800,
+        "currency": "ILS",
+        "catalog": "real"
+      },
+      "first_seen": "2026-12-02T15:21",
+      "last_seen": "2026-12-02T23:49",
+      "runs": 3,
+      "expires": "2027-03-02",
+      "baseline": {
+        "run_id": "20261202-234931-4efc",
+        "status": "success",
+        "status_reason": "all essential fields known and validated",
+        "verdict": "acceptable",
+        "engine": "api",
+        "gate_question": null,
+        "pick": {
+          "model_id": "r-lenovo-82x700gtiv",
+          "brand": "Lenovo",
+          "model": "IdeaPad Slim 3 15IRU8",
+          "verdict": "acceptable",
+          "price": 1429.0,
+          "seller": "פיסי אונליין (PCSI Online) via zap listing",
+          "site": "zap.co.il",
+          "evidence": "live"
+        },
+        "alternatives": [],
+        "models": [
+          "r-lenovo-82x700gtiv",
+          "r-lenovo-83gu0067iv",
+          "r-lenovo-82x700guiv",
+          "r-apple-mhfa4hb-a-mhfd4hb-a-mhff4hb-a-mhfh4hb-a",
+          "r-asus-ux3405ca-pz537"
+        ]
+      },
+      "decided_by_shopper": null,
+      "decided_at": null
+    },
+    {
+      "watch_id": "W-a7c4df",
+      "status": "proposed",
+      "search": {
+        "category": "laptop",
+        "query": "light laptop for office work and travel",
+        "must_haves": "ram_gb >= 8",
+        "budget": 1800,
+        "currency": "ILS",
+        "catalog": "sample"
+      },
+      "first_seen": "2026-12-02T19:13",
+      "last_seen": "2026-12-08T10:50",
+      "runs": 2,
+      "expires": "2027-03-08",
+      "baseline": {
+        "run_id": "20261208-105042-1a5c",
+        "status": "no_recommendation",
+        "status_reason": "nothing worth recommending: best available (Asus Vivobook 14 A14-F4) is not recommended: poor reliability reported; fails battery for a day away from a socket (>= 8 h), 16 GB RAM for multitasking",
+        "verdict": "not_recommended",
+        "engine": "demo",
+        "gate_question": null,
+        "pick": {
+          "model_id": "L4",
+          "brand": "Asus",
+          "model": "Vivobook 14 A14-F4",
+          "verdict": "not_recommended",
+          "price": 1690.0,
+          "seller": "Lastprice (via Zap)",
+          "site": "zap.co.il",
+          "evidence": "synthetic"
+        },
+        "alternatives": [
+          {
+            "model_id": "L2",
+            "brand": "Dell",
+            "model": "Inspiron 14 D14-F2",
+            "price": 3490.0
+          }
+        ],
+        "models": [
+          "L4",
+          "L2",
+          "L6",
+          "L1",
+          "L3",
+          "L5"
+        ]
+      },
+      "decided_by_shopper": null,
+      "decided_at": null
+    },
+    {
+      "watch_id": "W-58922f",
+      "status": "proposed",
+      "search": {
+        "category": "laptop",
+        "query": "light laptop for office work and travel",
+        "must_haves": "ram_gb >= 8",
+        "budget": 3500,
+        "currency": "ILS",
+        "catalog": "sample"
+      },
+      "first_seen": "2026-12-02T19:13",
+      "last_seen": "2026-12-03T22:43",
+      "runs": 2,
+      "expires": "2027-03-03",
+      "baseline": {
+        "run_id": "20261203-224308-14a7",
+        "status": "no_recommendation",
+        "status_reason": "no usable offers",
+        "verdict": null,
+        "engine": "claude-code",
+        "gate_question": null,
+        "pick": null,
+        "alternatives": [],
+        "models": [
+          "L4",
+          "L6",
+          "L2",
+          "L1",
+          "L7",
+          "L5"
+        ]
+      },
+      "decided_by_shopper": null,
+      "decided_at": null
+    },
+    {
+      "watch_id": "W-ac850f",
+      "status": "proposed",
+      "search": {
+        "category": "laptop",
+        "query": "light laptop for office work and travel",
+        "must_haves": "ram_gb >= 16, weight_kg <= 1.6, screen_in between 13-15.6",
+        "budget": 2800,
+        "currency": "ILS",
+        "catalog": "sample"
+      },
+      "first_seen": "2026-12-02T23:48",
+      "last_seen": "2026-12-02T23:48",
+      "runs": 1,
+      "expires": "2027-03-02",
+      "baseline": {
+        "run_id": "20261202-234835-9e53",
+        "status": "needs_decision",
+        "status_reason": null,
+        "verdict": null,
+        "engine": "api",
+        "gate_question": "Only 0 of 4 matching model(s) fit 2,800 ILS; 3 options start from 4,300 ILS; the must-have 'weight_kg <= 1.6' excludes 3 of 8 models. Continue anyway (costs a run), raise the budget, or relax a must-have?",
+        "pick": null,
+        "alternatives": [],
+        "models": []
+      },
+      "decided_by_shopper": null,
+      "decided_at": null
+    },
+    {
+      "watch_id": "W-9d6c54",
+      "status": "proposed",
+      "search": {
+        "category": "dishwasher",
+        "query": "quiet full-size dishwasher for a family of 4",
+        "must_haves": "width_cm = 60, place_settings >= 13, noise_db <= 46",
+        "budget": 3000,
+        "currency": "ILS",
+        "catalog": "real"
+      },
+      "first_seen": "2026-12-03T22:40",
+      "last_seen": "2026-12-03T22:41",
+      "runs": 3,
+      "expires": "2027-03-03",
+      "baseline": {
+        "run_id": "20261203-224157-e171",
+        "status": "failed",
+        "status_reason": "no candidates",
+        "verdict": null,
+        "engine": "claude-code",
+        "gate_question": null,
+        "pick": null,
+        "alternatives": [],
+        "models": []
+      },
+      "decided_by_shopper": null,
+      "decided_at": null
+    }
+  ]
+}

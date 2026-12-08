@@ -1,0 +1,13 @@
+event_id,received_at,entity_id,type,detail,model_id,site,seller,price,shipping,in_stock,source_row
+N1-01,2026-12-09T07:01:00,W-30c47b,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-30c47b
+N1-02,2026-12-09T07:02:00,W-30c47b,offer_seen,lowest Zap price in the dated snapshot (2 Dec 2026),r-lenovo-82x700gtiv,zap.co.il,lowest of 4 stores (via Zap),1636,,,fixtures/catalog_real.json:82X700GTIV
+N1-03,2026-12-09T07:03:00,W-30c47b,offer_seen,lowest Zap price in the dated snapshot (2 Dec 2026),r-lenovo-83gu0067iv,zap.co.il,lowest of 9 stores (via Zap),1799,,,fixtures/catalog_real.json:83GU0067IV
+N1-04,2026-12-09T07:04:00,W-a7c4df,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-a7c4df
+N1-05,2026-12-09T07:05:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,zap.co.il,Lastprice (via Zap),1690,0,true,fixtures/offers.json#6
+N1-06,2026-12-09T07:06:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,wallashops.co.il,Walla Shops partner,1590,39,true,fixtures/offers.json#7
+N1-07,2026-12-09T07:07:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N1-08,2026-12-09T07:08:00,W-58922f,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-58922f
+N1-09,2026-12-09T07:09:00,W-58922f,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N1-10,2026-12-09T07:10:00,W-58922f,offer_seen,offer seen in the price feed,L6,ksp.co.il,KSP,3290,0,true,fixtures/offers.json#9
+N1-11,2026-12-09T07:11:00,W-ac850f,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-ac850f
+N1-12,2026-12-09T07:12:00,W-9d6c54,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-9d6c54
