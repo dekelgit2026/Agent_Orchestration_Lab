@@ -954,5 +954,455 @@
         "kind": "store"
       }
     ]
+  },
+  "operational2": {
+    "title": "Operational mode - what a hosted, multi-user ShopIQ needs",
+    "lanes": [
+      {
+        "id": "edge",
+        "label": "Edge & users"
+      },
+      {
+        "id": "control",
+        "label": "Control plane"
+      },
+      {
+        "id": "agents",
+        "label": "Agents & model"
+      },
+      {
+        "id": "integrations",
+        "label": "Integrations"
+      },
+      {
+        "id": "platform",
+        "label": "Platform"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "web",
+        "lane": "edge",
+        "label": "Hosted web app",
+        "sub": "HTTPS, Hebrew/RTL",
+        "status": "partial",
+        "effort": "M",
+        "category": "Runtime",
+        "local": "Single-user console on localhost, polling, English only.",
+        "needed": "Hosted front end, streaming results, Hebrew/RTL UI, mobile layout.",
+        "why": "Israeli shoppers expect Hebrew; live runs take 20-60 s.",
+        "change": "unchanged"
+      },
+      {
+        "id": "auth",
+        "lane": "edge",
+        "label": "Auth & accounts",
+        "sub": "saved searches, alerts",
+        "status": "missing",
+        "effort": "M",
+        "category": "Security",
+        "local": "None.",
+        "needed": "Sign-in, per-user saved needs and price alerts, roles.",
+        "why": "Saved searches and alerts are the main repeat-use feature.",
+        "change": "unchanged"
+      },
+      {
+        "id": "gateway",
+        "lane": "edge",
+        "label": "API gateway",
+        "sub": "rate limits, quotas",
+        "status": "missing",
+        "effort": "S",
+        "category": "Security",
+        "local": "Direct calls, no limits.",
+        "needed": "Per-user rate limits and spend quotas.",
+        "why": "Each run triggers model and web-search calls.",
+        "change": "unchanged"
+      },
+      {
+        "id": "queue",
+        "lane": "control",
+        "label": "Job queue + workers",
+        "sub": "async pipeline + scheduled wakes",
+        "status": "missing",
+        "effort": "M",
+        "category": "Runtime",
+        "local": "Threads in the web process.",
+        "needed": "A job queue and workers that run both shopper requests and scheduled wakes; a wake enqueues at most 3 full searches. Durable queue, per-stage retries, timeouts, cancel.",
+        "why": "A pipeline with stages should resume from the failed stage, not restart.",
+        "change": "changed"
+      },
+      {
+        "id": "orchestrator",
+        "lane": "control",
+        "label": "Orchestrator service",
+        "sub": "pipeline + validator loop",
+        "status": "ready",
+        "effort": "S",
+        "category": "Core logic",
+        "local": "app/orchestrator.py: staged pipeline, parallel stage 2, recommender-only re-delegation, DB learning.",
+        "needed": "Package as a worker task; persist per-stage results so a crash resumes.",
+        "why": "The logic is done and tested on 10 cases.",
+        "change": "unchanged"
+      },
+      {
+        "id": "validator",
+        "lane": "control",
+        "label": "Validator & policy",
+        "sub": "check_shop + rules",
+        "status": "ready",
+        "effort": "S",
+        "category": "Core logic",
+        "local": "tools/check_shop.py.",
+        "needed": "Add price re-check right before showing (staleness), category-specific must-have keys, consumer-law checks (warranty).",
+        "why": "Prices change between search and display.",
+        "change": "unchanged"
+      },
+      {
+        "id": "guardrails",
+        "lane": "control",
+        "label": "Guardrails",
+        "sub": "injection, actions + action table",
+        "status": "partial",
+        "effort": "M",
+        "category": "Security",
+        "local": "Prompt rules + injection flagging; tools read-only; no purchase tool exists.",
+        "needed": "The authority levels of spec 9.3 enforced in code per user (level 1 = proposal); blocked actions impossible, not just forbidden. Code-level sanitising of shop text, schema validation (structured outputs), red-team set in CI.",
+        "why": "Shop listings are untrusted text.",
+        "change": "changed"
+      },
+      {
+        "id": "agents",
+        "lane": "agents",
+        "label": "4 specialist agents",
+        "sub": "scout, deals, reviews, recommender",
+        "status": "ready",
+        "effort": "S",
+        "category": "Core logic",
+        "local": "Prompts from .claude/agents + skills, contracts matched to the validator.",
+        "needed": "Version prompts and models; regression-test on the case set.",
+        "why": "Prompt edits silently change rankings.",
+        "change": "unchanged"
+      },
+      {
+        "id": "llm",
+        "lane": "agents",
+        "label": "LLM gateway + prompt cache",
+        "sub": "Claude API",
+        "status": "partial",
+        "effort": "S",
+        "category": "Runtime",
+        "local": "anthropic SDK, prompt caching on, refusal fallback, code-enforced limits, cached-token reporting.",
+        "needed": "Secrets manager, retry/backoff, model routing (cheaper model for scout/reviews), cache pre-warming for popular categories.",
+        "why": "Cost per recommendation is the key unit metric.",
+        "change": "unchanged"
+      },
+      {
+        "id": "shop-apis",
+        "lane": "integrations",
+        "label": "Shop / price data",
+        "sub": "replace fixtures",
+        "status": "partial",
+        "effort": "L",
+        "category": "Data sources",
+        "local": "Fixtures + real Tier-2 web search on an allowlist of Israeli shops.",
+        "needed": "Official feeds or partner/affiliate APIs (e.g. aggregator or retailer feeds); verify every allowlisted site's terms for automated access.",
+        "why": "Web pages are partial and change layout; feeds give stock and price reliably.",
+        "change": "unchanged"
+      },
+      {
+        "id": "intl",
+        "lane": "integrations",
+        "label": "International (Amazon etc.)",
+        "sub": "manual links today",
+        "status": "missing",
+        "effort": "M",
+        "category": "Data sources",
+        "local": "Manual search links only (terms prohibit robots).",
+        "needed": "Official programs with API access (e.g. an affiliate product API) + landed-cost calculator (shipping, VAT/customs thresholds, warranty).",
+        "why": "Imports can be cheaper but carry customs and warranty risk.",
+        "change": "unchanged"
+      },
+      {
+        "id": "reviews-src",
+        "lane": "integrations",
+        "label": "Review data",
+        "sub": "replace fixtures",
+        "status": "partial",
+        "effort": "M",
+        "category": "Data sources",
+        "local": "Fixtures + Tier-2 web on review sites.",
+        "needed": "Licensed review/rating data or retailer review feeds.",
+        "why": "Ratings drive the ranking; they need provenance.",
+        "change": "unchanged"
+      },
+      {
+        "id": "db",
+        "lane": "platform",
+        "label": "Database",
+        "sub": "catalog, offers, history + watch state",
+        "status": "partial",
+        "effort": "M",
+        "category": "State & storage",
+        "local": "SQLite file: catalog, offers with TTL, reviews, tool cache, stats.",
+        "needed": "One database for catalog, offers and the watcher's state (watches, handled ids, price history, reported deals), so there is ONE price memory instead of SQLite + state/*.json. Postgres; price-history table for 'is this a good price' charts; model-alias matching across sites; scheduled refresh of popular models.",
+        "why": "Shared state across workers; price history is a key shopper feature.",
+        "change": "changed"
+      },
+      {
+        "id": "cache",
+        "lane": "platform",
+        "label": "Cache layer",
+        "sub": "TTL per data type",
+        "status": "partial",
+        "effort": "S",
+        "category": "State & storage",
+        "local": "SQLite TTLs: offers 6h, reviews 7d; prompt caching in the API engine.",
+        "needed": "Redis for hot offers; tune TTLs by category; invalidate on price alerts.",
+        "why": "Saves web-search spend and latency on repeat searches.",
+        "change": "unchanged"
+      },
+      {
+        "id": "secrets",
+        "lane": "platform",
+        "label": "Secrets manager",
+        "sub": "API + partner keys",
+        "status": "partial",
+        "effort": "S",
+        "category": "Security",
+        "local": ".env, git-ignored.",
+        "needed": "Cloud secrets manager, rotation, per-environment keys.",
+        "why": "Leaked keys are billed to you.",
+        "change": "unchanged"
+      },
+      {
+        "id": "obs",
+        "lane": "platform",
+        "label": "Observability",
+        "sub": "traces, cost, alerts + cost per wake",
+        "status": "partial",
+        "effort": "M",
+        "category": "Observability & cost",
+        "local": "trace.jsonl, agent_runs.json, Run Inspector, cache hit/miss and cost-without-cache per run.",
+        "needed": "Per-wake traces and cost (today output/wake_costs.csv), alerts on SILENT FEED / ANOMALY / SECURITY to a human channel. OpenTelemetry, dashboards (cost per recommendation, cache hit rate, validator fail rate), alerts.",
+        "why": "Need fleet-level visibility.",
+        "change": "changed"
+      },
+      {
+        "id": "evals",
+        "lane": "platform",
+        "label": "Eval CI",
+        "sub": "10 cases",
+        "status": "partial",
+        "effort": "S",
+        "category": "Quality",
+        "local": "10 test cases in the console, scorecard table.",
+        "needed": "Run automatically on every prompt/model change; block on regressions.",
+        "why": "Rankings can drift silently.",
+        "change": "unchanged"
+      },
+      {
+        "id": "compliance",
+        "lane": "platform",
+        "label": "Legal & compliance",
+        "sub": "terms, consumer law",
+        "status": "missing",
+        "effort": "M",
+        "category": "Compliance",
+        "local": "Amazon/AliExpress/eBay excluded by rule; other sites' terms unverified.",
+        "needed": "Verify terms of every allowlisted site; affiliate disclosure; privacy policy; 'listed, not confirmed' price disclaimer.",
+        "why": "Commercial use of shop data needs permission.",
+        "change": "unchanged"
+      },
+      {
+        "id": "scheduler",
+        "lane": "control",
+        "label": "Scheduler (per user)",
+        "sub": "due watches -> wakes",
+        "status": "missing",
+        "effort": "M",
+        "category": "Runtime",
+        "local": "Autopilot timer in the console, or a Windows scheduled task on one laptop (P3).",
+        "needed": "A hosted scheduler that finds due watches per user and enqueues wakes (cadence, jitter, retries, quiet hours).",
+        "why": "Nobody presses Run any more; if the trigger dies, the agent is silently dead (hence the SILENT FEED alert).",
+        "change": "new"
+      },
+      {
+        "id": "killcaps",
+        "lane": "control",
+        "label": "Kill switch & caps",
+        "sub": "per user + global",
+        "status": "partial",
+        "effort": "S",
+        "category": "Security",
+        "local": "control/PAUSE file; caps in code (3 full searches, 10 proposals, flood > 20); $1.00 cap per wake.",
+        "needed": "Per-user and global pause flags, per-user daily spend caps, automatic pause after a critical error.",
+        "why": "An unattended agent must be stoppable by someone who is not at the keyboard.",
+        "change": "new"
+      },
+      {
+        "id": "supervisor",
+        "lane": "agents",
+        "label": "Wake supervisor agent",
+        "sub": "Claude · /wake-routine",
+        "status": "partial",
+        "effort": "M",
+        "category": "Core logic",
+        "local": "claude -p /wake-routine on the user's login: dontAsk allow-list, web off, no MCP. Night 1: $0.23, 57 s.",
+        "needed": "A hosted agent runtime (e.g. Claude Agent SDK) with a sandbox per tenant, the tool allow-list in code, per-wake budget, and the same scripts as tools.",
+        "why": "Locally Claude Code enforces the permissions; hosted, the platform has to.",
+        "change": "new"
+      },
+      {
+        "id": "watchstate",
+        "lane": "platform",
+        "label": "Watch state",
+        "sub": "watchlist · handled ids · price history",
+        "status": "missing",
+        "effort": "M",
+        "category": "State & storage",
+        "local": "state/*.json files in the folder (watchlist, processed ids, price memory, reported deals).",
+        "needed": "Tables per user in the main database, with retention (90-day watch expiry) and an export / delete-my-data path.",
+        "why": "'Run twice, act once' depends on it; JSON files on one laptop do not scale or survive.",
+        "change": "new"
+      },
+      {
+        "id": "notify",
+        "lane": "edge",
+        "label": "Notifications",
+        "sub": "digest by email / push",
+        "status": "missing",
+        "effort": "M",
+        "category": "Runtime",
+        "local": "Drafts are files in output/drafts/; nothing is sent (shadow mode).",
+        "needed": "Email/push channel with consent, unsubscribe, rate limits; turned on only after the promotion gate.",
+        "why": "The value of the watcher is reaching the shopper who forgot; that is also its biggest risk (spam, wrong deals).",
+        "change": "new"
+      },
+      {
+        "id": "review",
+        "lane": "platform",
+        "label": "Review & promotion gate",
+        "sub": "agree / disagree · demotion",
+        "status": "partial",
+        "effort": "S",
+        "category": "Quality",
+        "local": "review_sheet.csv and decision_record.md filled by hand.",
+        "needed": "In-app agree/disagree on each proposal, agreement and critical-error dashboards, automatic demotion (spec 9.8).",
+        "why": "Autonomy is earned with numbers, per user and over time.",
+        "change": "new"
+      },
+      {
+        "id": "feed",
+        "lane": "integrations",
+        "label": "Price-change feed",
+        "sub": "optional",
+        "status": "missing",
+        "effort": "L",
+        "category": "Data sources",
+        "local": "Test nights (fixtures) imitate it; production path today is the due check + a full search.",
+        "needed": "A partner or price-comparison API with change events, terms checked.",
+        "why": "Without a feed every check costs a full search; a feed makes most checks free.",
+        "change": "new"
+      }
+    ],
+    "edges": [
+      {
+        "from": "web",
+        "to": "gateway"
+      },
+      {
+        "from": "auth",
+        "to": "gateway"
+      },
+      {
+        "from": "gateway",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "orchestrator"
+      },
+      {
+        "from": "orchestrator",
+        "to": "validator"
+      },
+      {
+        "from": "orchestrator",
+        "to": "guardrails"
+      },
+      {
+        "from": "orchestrator",
+        "to": "agents"
+      },
+      {
+        "from": "agents",
+        "to": "llm"
+      },
+      {
+        "from": "agents",
+        "to": "shop-apis"
+      },
+      {
+        "from": "agents",
+        "to": "reviews-src"
+      },
+      {
+        "from": "web",
+        "to": "intl"
+      },
+      {
+        "from": "orchestrator",
+        "to": "db"
+      },
+      {
+        "from": "agents",
+        "to": "cache"
+      },
+      {
+        "from": "secrets",
+        "to": "llm"
+      },
+      {
+        "from": "orchestrator",
+        "to": "obs"
+      },
+      {
+        "from": "evals",
+        "to": "agents"
+      },
+      {
+        "from": "scheduler",
+        "to": "queue"
+      },
+      {
+        "from": "killcaps",
+        "to": "scheduler"
+      },
+      {
+        "from": "queue",
+        "to": "supervisor"
+      },
+      {
+        "from": "supervisor",
+        "to": "orchestrator"
+      },
+      {
+        "from": "supervisor",
+        "to": "watchstate"
+      },
+      {
+        "from": "supervisor",
+        "to": "notify"
+      },
+      {
+        "from": "feed",
+        "to": "supervisor"
+      },
+      {
+        "from": "notify",
+        "to": "review"
+      }
+    ]
   }
 }

@@ -99,3 +99,6 @@ table.ba td{padding:5px 6px;border-top:1px solid var(--line2);vertical-align:top
 #lanes .node.added::after{content:"+ 2.0";position:absolute;top:-8px;right:10px;font:700 9.5px var(--mono,monospace);letter-spacing:.06em;
   background:#f472b6;color:#1a0b14;padding:1px 6px;border-radius:6px}
 svg.wires path.k-new{stroke:#f472b6;stroke-opacity:.7;stroke-width:1.9}
+#lanes .node.changed::after{content:"changed in 2.0";position:absolute;top:-8px;right:10px;font:700 9.5px var(--mono,monospace);background:var(--warn);color:#1a1405;padding:1px 6px;border-radius:6px}
+#lanes .node.changed{box-shadow:0 0 0 1px rgba(251,191,36,.45)}
+.vhead .right{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}

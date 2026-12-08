@@ -111,7 +111,8 @@
     <section class="view" id="v-arch">
       <div class="vhead">
         <div><h1>Architecture</h1><p id="archSub">How the orchestration is wired. Replay a run to watch delegation, tool calls, validation and re-delegation move through it.</p></div>
-        <div class="right"><div class="seg" id="archMode"><button data-v="local" class="on" title="V2, Meeting 8: the shopper presses Run">Before · V2</button><button data-v="watcher" title="ShopIQ 2.0 Deal Watcher: a schedule presses Run">After · 2.0 Deal Watcher</button><button data-v="operational">Operational (to ship)</button></div></div>
+        <div class="right"><div class="seg" id="archScope"><button data-v="local" class="on">Local (today)</button><button data-v="ops">Operational (to ship)</button></div>
+          <div class="seg" id="archEra"><button data-v="before" class="on" title="V2, Meeting 8: the shopper presses Run">Before · V2</button><button data-v="after" title="ShopIQ 2.0 Deal Watcher: a schedule presses Run">After · 2.0</button></div></div>
       </div>
       <div class="archbar" id="replayBar">
         <div class="runpick"><span class="muted" style="font-size:12.5px">Replay run</span><select class="f" id="replaySel"></select></div>

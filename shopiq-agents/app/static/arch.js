@@ -1,7 +1,8 @@
 /* Architecture view: lane diagram for Local / Operational, live + replay animation of a run, gap analysis. */
 const Arch = window.Arch = (() => {
-  let data = null, mode = "local", selected = null, speed = 350, playing = null, counts = {}, zoom = 1;
-  const isAdded = n => mode === "watcher" && n.change && n.change !== "unchanged";
+  let data = null, mode = "local", scope = "local", era = "before", selected = null, speed = 350, playing = null, counts = {}, zoom = 1;
+  const isOps = () => mode === "operational" || mode === "operational2";
+  const isAdded = n => (mode === "watcher" || mode === "operational2") && n.change && n.change !== "unchanged";
   const KIND_C = {supervisor: "#f472b6", check: "var(--warn)", client: "#60a5fa", output: "var(--val)", orchestrator: "var(--orch)", validator: "var(--val)", engine: "var(--store)",
                   tool: "var(--tool)", store: "var(--store)"};
   const STATUS_LBL = {ready: "Ready", partial: "Partial", missing: "Missing"};
@@ -9,7 +10,7 @@ const Arch = window.Arch = (() => {
   async function load() { if (!data) data = await (await fetch("/api/architecture")).json(); }
 
   function colorOf(n) {
-    if (mode === "operational") return null;
+    if (isOps()) return null;
     if (n.kind === "agent") return App.META[n.id].c;
     if (n.kind === "orchestrator") return "var(--orch)";
     return KIND_C[n.kind] || "var(--tool)";
@@ -22,20 +23,22 @@ const Arch = window.Arch = (() => {
       ? "BEFORE (V2, Meeting 8): the shopper types a need and presses Run; the code orchestrator drives 4 agents. Replay a run to watch delegation, tool calls, validation and re-delegation."
       : mode === "watcher"
       ? "AFTER (ShopIQ 2.0): nobody presses Run. A schedule wakes one supervisor agent that re-checks past searches with code and calls the SAME pipeline as one tool. Dimmed = unchanged from V2; click any box."
-      : "What a hosted, multi-user version needs. Colour = readiness: green exists today, amber partly there, red dashed missing. Click any box for the gap.";
+      : mode === "operational2"
+      ? "AFTER (2.0), to ship: what a hosted, multi-user Deal Watcher adds. Pink = new for 2.0, amber tag = existing box that changes. Colour stripe = readiness. Click any box for the gap."
+      : "BEFORE (V2), to ship: what a hosted, multi-user version needs. Colour = readiness: green exists today, amber partly there, red dashed missing. Click any box for the gap.";
     $("replayBar").style.display = mode === "local" ? "" : "none";
     $("lanes").innerHTML = d.lanes.map(l => `<div class="lane" data-lane="${l.id}"><h4>${l.label}</h4><div class="lnodes">${
       d.nodes.filter(n => n.lane === l.id).map(n => {
         const c = colorOf(n);
-        return `<div class="node ${mode === "operational" ? "st-" + n.status : ""} ${mode === "watcher" && n.change === "unchanged" ? "same" : ""} ${isAdded(n) ? "added" : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
+        return `<div class="node ${isOps() ? "st-" + n.status : ""} ${(mode === "watcher" || mode === "operational2") && n.change === "unchanged" ? "same" : ""} ${isAdded(n) && n.change !== "changed" ? "added" : ""} ${n.change === "changed" ? "changed" : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
           <div class="nl">${App.esc(n.label)}</div><div class="ns">${App.esc(n.sub || "")}</div>
-          ${mode === "operational" ? `<span class="badge pill ${n.status}">${STATUS_LBL[n.status]}</span>`
+          ${isOps() ? `<span class="badge pill ${n.status}">${STATUS_LBL[n.status]}</span>${mode === "operational2" && n.change !== "unchanged" ? ` <span class="badge pill">${n.change}</span>` : ""}`
             : mode === "watcher" ? `<span class="badge pill ${n.change === "unchanged" ? "" : "partial"}">${App.esc(n.change)}</span>` : '<span class="cnt"></span>'}</div>`;
       }).join("")}</div></div>`).join("");
     applyZoom();
     document.querySelectorAll("#lanes .node").forEach(el => el.onclick = () => select(el.dataset.id));
     legend(); extra(); gaps();
-    select(selected && d.nodes.find(n => n.id === selected) ? selected : d.nodes[mode === "local" ? 2 : mode === "watcher" ? 3 : 0].id);
+    select(selected && d.nodes.find(n => n.id === selected) ? selected : ({local: d.nodes[2].id, watcher: d.nodes[3].id, operational2: "supervisor"}[mode] || d.nodes[0].id));
     if (mode === "local") applyCounts();
   }
 
@@ -82,16 +85,16 @@ const Arch = window.Arch = (() => {
       const a = $("n-" + e.from), b = $("n-" + e.to);
       if (!a || !b) return "";
       const p = pathFor(a, b);
-      const nw = mode === "watcher" && [e.from, e.to].some(id => isAdded(d.nodes.find(n => n.id === id) || {}));
+      const nw = (mode === "watcher" || mode === "operational2") && [e.from, e.to].some(id => isAdded(d.nodes.find(n => n.id === id) || {}));
       return `<path id="w-${e.from}--${e.to}" class="k-${e.kind || "plain"}${nw ? " k-new" : ""}" d="${p}" ${e.id === "loop" ? 'style="opacity:.0"' : ""}/>`;
     }).join("");
   }
   window.addEventListener("resize", () => data && document.querySelector("#v-arch.on") && applyZoom());
 
   function legend() {
-    if (mode === "watcher") { $("archLegend").innerHTML = ""; $("replayBar").style.display = "";
+    if (mode === "watcher" || mode === "operational2") { $("archLegend").innerHTML = ""; $("replayBar").style.display = "";
       $("replayBar").querySelectorAll(".runpick,#replayBtn,#speedSeg").forEach(x => x.style.display = "none");
-      $("archLegend").innerHTML = `<span><i class="sw" style="background:#f472b6"></i>added in 2.0</span><span><i class="sw" style="background:transparent;border:1px dashed var(--muted)"></i>unchanged from V2</span><span><i class="sw" style="background:#f472b6;height:2px"></i>new wiring</span>`; return; }
+      $("archLegend").innerHTML = `<span><i class="sw" style="background:#f472b6"></i>added in 2.0</span><span><i class="sw" style="background:transparent;border:1px dashed var(--muted)"></i>unchanged from V2</span><span><i class="sw" style="background:#f472b6;height:2px"></i>new wiring</span>${mode === "operational2" ? '<span><i class="sw" style="background:var(--warn)"></i>existing box that changes</span>' : ""}`; return; }
     $("replayBar").querySelectorAll(".runpick,#replayBtn,#speedSeg").forEach(x => x.style.display = "");
     $("archLegend").innerHTML = mode === "local"
       ? `<span><i class="sw" style="background:var(--orch)"></i>orchestrator</span><span><i class="sw" style="background:var(--flight)"></i>scout</span><span><i class="sw" style="background:var(--hotel)"></i>deals</span><span><i class="sw" style="background:var(--act)"></i>reviews</span><span><i class="sw" style="background:var(--guide)"></i>recommender</span><span><i class="sw" style="background:var(--val)"></i>validator</span><span><i class="sw" style="background:var(--warn)"></i>re-delegation</span>`
@@ -103,12 +106,12 @@ const Arch = window.Arch = (() => {
     selected = id;
     document.querySelectorAll("#lanes .node").forEach(el => el.classList.toggle("sel", el.dataset.id === id));
     const n = data[mode].nodes.find(x => x.id === id); if (!n) return;
-    if (mode !== "operational") {
+    if (!isOps()) {
       $("detail").innerHTML = `<div class="ptitle">Component${n.change ? ` · <span class="pill ${n.change === "unchanged" ? "" : "partial"}">${App.esc(n.change)}</span>` : ""}</div><h3 style="margin:0 0 2px">${App.esc(n.label)}</h3><div class="muted mono" style="font-size:12px">${App.esc(n.file)}</div>
         <div class="k">What it does</div><p>${App.esc(n.desc)}</p>
         ${counts[id] ? `<div class="k">In the replayed run</div><p>${counts[id]} event(s) touched this component.</p>` : ""}`;
     } else {
-      $("detail").innerHTML = `<div class="ptitle">Gap analysis</div><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${App.esc(n.label)}</h3><span class="pill ${n.status}">${STATUS_LBL[n.status]}</span><span class="pill">effort ${n.effort}</span></div>
+      $("detail").innerHTML = `<div class="ptitle">Gap analysis${n.change && n.change !== "unchanged" ? ` · <span class="pill partial">${n.change} in 2.0</span>` : ""}</div><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${App.esc(n.label)}</h3><span class="pill ${n.status}">${STATUS_LBL[n.status]}</span><span class="pill">effort ${n.effort}</span></div>
         <div class="muted" style="font-size:12px;margin-top:2px">${App.esc(n.category)}</div>
         <div class="k">Local today</div><p>${App.esc(n.local)}</p>
         <div class="k">Needed to go operational</div><p>${App.esc(n.needed)}</p>
@@ -142,8 +145,8 @@ const Arch = window.Arch = (() => {
         <div class="muted" style="font-size:12px">Limits enforced in code: 10 agent calls, 2 re-delegation rounds, 8-20 tool calls per agent.</div>`;
       return;
     }
-    const ns = data.operational.nodes, c = s => ns.filter(n => n.status === s).length, T = ns.length;
-    $("archExtra").innerHTML = `<div class="ptitle">Operational readiness</div>
+    const ns = data[mode].nodes, c = s => ns.filter(n => n.status === s).length, T = ns.length;
+    $("archExtra").innerHTML = `<div class="ptitle">Operational readiness · ${mode === "operational2" ? "After · 2.0" : "Before · V2"}</div>
       <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:26px">${Math.round((c("ready") + c("partial") * 0.5) / T * 100)}%</b><span class="muted">weighted (partial = half)</span></div>
       <div class="meter"><span style="width:${c("ready") / T * 100}%;background:var(--ok)"></span><span style="width:${c("partial") / T * 100}%;background:var(--warn)"></span><span style="width:${c("missing") / T * 100}%;background:var(--bad)"></span></div>
       <div class="legend"><span><i style="background:var(--ok)"></i>${c("ready")} ready</span><span><i style="background:var(--warn)"></i>${c("partial")} partial</span><span><i style="background:var(--bad)"></i>${c("missing")} missing</span></div>
@@ -156,9 +159,9 @@ const Arch = window.Arch = (() => {
   }
 
   function gaps() {
-    if (mode !== "operational") { $("gapSection").innerHTML = ""; return; }
+    if (!isOps()) { $("gapSection").innerHTML = ""; return; }
     const cats = {};
-    data.operational.nodes.forEach(n => (cats[n.category] = cats[n.category] || []).push(n));
+    data[mode].nodes.forEach(n => (cats[n.category] = cats[n.category] || []).push(n));
     $("gapSection").innerHTML = `<div class="ptitle" style="margin-top:22px">Gap list by area</div><div class="gapgrid">${
       Object.entries(cats).map(([cat, ns]) => {
         const worst = ns.some(n => n.status === "missing") ? "missing" : ns.some(n => n.status === "partial") ? "partial" : "ready";
@@ -253,9 +256,12 @@ const Arch = window.Arch = (() => {
     if (!qt) { const tick = () => { if (!q.length) { qt = null; return; } apply(q.shift()); qt = setTimeout(tick, 160); }; tick(); }
   });
 
-  App.seg("archMode", v => { mode = v; selected = null; render();
-    $("caption").innerHTML = v === "watcher" ? '<span class="who muted">2.0</span><span class="muted">Watch it run for real in Autopilot → Scheduler simulator (Live run).</span>'
-      : '<span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span>'; });
+  const pick = () => { mode = scope === "local" ? (era === "before" ? "local" : "watcher") : (era === "before" ? "operational" : "operational2");
+    selected = null; render();
+    $("caption").innerHTML = mode === "watcher" ? '<span class="who muted">2.0</span><span class="muted">Watch it run for real in Autopilot → Scheduler simulator (Live run).</span>'
+      : '<span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span>'; };
+  App.seg("archScope", v => { scope = v; pick(); });
+  App.seg("archEra", v => { era = v; pick(); });
   App.seg("speedSeg", v => { speed = +v; });
   $("replayBtn").onclick = async () => {
     if (playing) { clearTimeout(playing); playing = null; $("replayBtn").innerHTML = "&#9654; Replay"; return; }
