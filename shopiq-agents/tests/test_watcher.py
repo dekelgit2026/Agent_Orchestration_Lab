@@ -115,6 +115,11 @@ class WatcherRules(unittest.TestCase):
         self.assertTrue(t["already_processed_file"])
         self.assertEqual(sorted(t["duplicates"]), ["M1", "M2"])
 
+    def test_add_watch_is_proposed_once(self):
+        self.assertTrue(self.ev("W-30c47b", [])["watch_proposal_needed"])
+        watcher.mark_watch_proposed("W-30c47b", "2026-12-08")
+        self.assertFalse(self.ev("W-30c47b", [])["watch_proposal_needed"])
+
     def test_full_search_cap_is_enforced_in_code(self):
         import shop_once
         for _ in range(watcher.MAX_FULL_SEARCHES):

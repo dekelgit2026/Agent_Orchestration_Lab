@@ -4,6 +4,7 @@ P2: at 0:00 the simulator copies the night file to inbox/ (none for night 5), op
 run, starts `claude -p "/wake-routine"` in this folder with locked-down permissions, and streams its steps live.
 Same launcher from a terminal or a Windows scheduled task:
     python app/autopilot.py --once --night 1 --auth login [--pause]
+    python app/autopilot.py --once --night due --auth login [--engine claude-code]   (production: due checks)
     python app/autopilot.py --reset            (clear state/ except the watchlist, output/ and inbox/)
 """
 import csv
@@ -192,7 +193,12 @@ def launch(night, pause, auth, emit):
     env["PYTHONIOENCODING"] = "utf-8"
     INBOX.mkdir(exist_ok=True)
     src = NIGHTS / f"night_{night}.csv"
-    if night != 5 and src.exists():
+    if night == "due":      # production input: one watch_check per active watch, from the watchlist
+        sys.path.insert(0, str(ROOT / "tools"))
+        import build_watchlist
+        out, n = build_watchlist.write_due()
+        emit("ok", f"Due checks written: inbox/{out.name} ({n} active watches)")
+    elif night != 5 and src.exists():
         shutil.copy2(src, INBOX / src.name)
         (INBOX / src.name).touch()
         emit("ok", f"Feed delivered: nights/{src.name} -> inbox/{src.name}")
@@ -267,7 +273,7 @@ def launch(night, pause, auth, emit):
 def reset_demo():
     """Back to 'nothing ran yet': state/ except watchlist.json, output/ files, inbox/ CSVs, PAUSE."""
     gone = []
-    for d, keep in ((STATE, {"watchlist.json", ".gitkeep"}), (INBOX, {".gitkeep"}), (OUTPUT, {".gitkeep"}),
+    for d, keep in ((STATE, {"watchlist.json", ".gitkeep"}), (INBOX, {".gitkeep"}), (OUTPUT, {".gitkeep", "wake_costs.csv", "case_history.csv"}),
                     (OUTPUT / "drafts", {".gitkeep"}), (CONTROL, {".gitkeep"})):
         if d.exists():
             for p in d.iterdir():
@@ -371,8 +377,11 @@ if __name__ == "__main__":
     if "--reset" in args:
         print(json.dumps(reset_demo(), indent=2))
     elif "--once" in args:
-        n = int(args[args.index("--night") + 1]) if "--night" in args else 1
+        n = args[args.index("--night") + 1] if "--night" in args else "1"
+        n = n if n == "due" else int(n)
         au = args[args.index("--auth") + 1] if "--auth" in args else "login"
+        if "--engine" in args:      # engine for the full searches the wake starts (default demo, $0)
+            os.environ["WATCHER_ENGINE"] = args[args.index("--engine") + 1]
         launch(n, "--pause" in args, au, lambda k, s: print(f"{_now()[11:]} {k:6} {s}", flush=True))
     else:
         print(__doc__)

@@ -41,6 +41,10 @@ def main(argv):
     watcher.remember_offers(a.watch_id, rows)
     res = watcher.evaluate(w, rows)
     res["events_used"] = sorted(ok_ids)
+    if res["watch_proposal_needed"]:
+        watcher.mark_watch_proposed(a.watch_id, watcher.day_of(rows[0].get("received_at")) if rows else None)
+    elif w.get("status") == "proposed":
+        res["watch_proposal_note"] = "add_watch already proposed on " + str(watcher.read_json("watch_proposals.json", {}).get(a.watch_id)) + "; waiting for the shopper"
     print(json.dumps(res, indent=2, ensure_ascii=False, default=str))
     return 0
 

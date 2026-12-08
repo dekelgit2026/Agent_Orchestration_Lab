@@ -159,7 +159,8 @@ def evaluate(watch, rows, today=None):
            "baseline": {"status": b.get("status"), "status_reason": b.get("status_reason"), "verdict": b.get("verdict"),
                         "pick": pick or None, "run_id": b.get("run_id")},
            "offers_in_input": 0, "best_now": None, "signal": "none", "reason": "", "simulated": False,
-           "already_reported": None, "full_search_needed": False, "watch_proposal_needed": watch.get("status") == "proposed"}
+           "already_reported": None, "full_search_needed": False,
+           "watch_proposal_needed": watch.get("status") == "proposed" and watch["watch_id"] not in read_json("watch_proposals.json", {})}
     if b.get("status") == "needs_decision":
         out.update(signal="needs_human", reason="last search stopped at the feasibility gate and the shopper never answered: "
                    + (b.get("gate_question") or "raise the budget or relax a must-have"))
@@ -228,6 +229,13 @@ def evaluate(watch, rows, today=None):
         else:
             out["full_search_needed"] = True
     return out
+
+
+def mark_watch_proposed(watch_id, when):
+    """add_watch is proposed once; until the shopper confirms or removes it, later wakes do not propose it again."""
+    data = read_json("watch_proposals.json", {})
+    data.setdefault(watch_id, when)
+    write_json("watch_proposals.json", data)
 
 
 def full_search_count(wake_id):
