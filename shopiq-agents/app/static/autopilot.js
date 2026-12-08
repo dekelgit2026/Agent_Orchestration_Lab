@@ -119,7 +119,7 @@
     $("apPause").classList.toggle("on", d.pause);
     const spent = (d.costs || []).reduce((a, r) => a + (Number(r.cost_usd) || 0), 0);
     $("apBanner").innerHTML = d.sim.launch_enabled ?
-      `<b>Live wakes.</b> At 0:00 the night file is copied to inbox/ and <span class="mono">claude -p "/wake-routine"</span> really runs (web off, allow-list only, cap $1.00). Shadow mode: proposals and drafts are files; nothing is bought or sent. Wakes so far: ${(d.costs || []).length}, $${spent.toFixed(3)}.` :
+      `<b>Live wakes.</b> At 0:00 the night file is copied to inbox/ and <span class="mono">claude -p "/wake-routine"</span> really runs (web off, allow-list only, cap $0.50 per wake session). Shadow mode: proposals and drafts are files; nothing is bought or sent. Wakes so far: ${(d.costs || []).length}, $${spent.toFixed(3)}.` :
       `<b>UI preview.</b> The scheduler arms and counts down for real, but at 0:00 it only shows what would happen: no file is copied and Claude is not started. The wake routine is built in P2.`;
     const apiBtn = $("apAuth").querySelector('[data-v="api"]');
     apiBtn.disabled = !d.api_key; apiBtn.title = d.api_key ? "uses ANTHROPIC_API_KEY from .env (billed)" : "no ANTHROPIC_API_KEY in .env";

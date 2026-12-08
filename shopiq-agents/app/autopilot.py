@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATE, OUTPUT, NIGHTS, CONTROL, INBOX = (ROOT / d for d in ("state", "output", "nights", "control", "inbox"))
 PAUSE = CONTROL / "PAUSE"
 LAUNCH_ENABLED = True                       # P2: the wake really runs (shadow mode: proposals are files only)
-WAKE_BUDGET_USD = "1.00"                    # P2 measuring cap; spec 9.5 cost is set from the measured wakes
+WAKE_BUDGET_USD = "0.50"                    # spec 9.5 (decided after P5): max measured wake session $0.32
 WAKE_TIMEOUT_S = 900
 ALLOWED = ["Read", "Glob", "Grep", "Edit(output/**)", "Write(output/**)", "Edit(state/last_run.json)",
            "Write(state/last_run.json)", "Bash(python tools/wake_input.py:*)", "Bash(python tools/watch_check.py:*)",

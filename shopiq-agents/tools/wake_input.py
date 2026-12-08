@@ -41,6 +41,9 @@ def mark(path):
 
 
 def main(argv):
+    if argv[:1] in (["--help"], ["-h"]):
+        print(__doc__)
+        return 0
     if argv[:1] == ["--mark"]:
         path = watcher.input_path(argv[1])
         if not path.exists():

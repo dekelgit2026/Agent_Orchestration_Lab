@@ -126,8 +126,12 @@ Read and Write inside `shopiq-agents/` and the two scripts above, and denies eve
 - Silent-feed rule: no due watch and no new inbox file → SILENT FEED alert (never "all quiet").
 - Run cost limit: Demo $0 inside the pipeline. The wake itself is one Claude session (Sonnet). **Measured 8 Dec 2026
   (P2, night 1, login): $0.23 notional, 24 turns, 57 s.** A first try with the user's connectors loaded spent $0.32 in
-  3 turns and was stopped by the cap, so the wake runs with no MCP servers. Working cap $1.00 per wake while
-  measuring; the final cap is **[to decide]** after nights 2-5 (P4) and the live catalog wake (P5).
+  3 turns and was stopped by the cap, so the wake runs with no MCP servers. **Decided after P4-P5 (8 Dec 2026):**
+  - Wake session (the supervisor): 20 wakes measured, $0.04-0.32, about $0.11 typical. **Cap $0.50 per wake.**
+  - Full searches it starts: Demo $0; live (claude-code engine) $0.18-0.33 each in P5, 3 max per wake, each under
+    the pipeline's own $0.20 run budget - which a live search overshot ($0.33): the budget is checked after the
+    spend. Open gap, see ARCHITECTURE.md.
+  - So one live wake costs at most about $0.50 + 3 x $0.35 = $1.55; P5 measured $0.70 ($0.21 wake + $0.49 searches).
 - Kill switch: `control/PAUSE` stops the run before anything else. Owner: **the instructor**.
 
 ### 9.6 Who reads what, and when [Loop: observe]
