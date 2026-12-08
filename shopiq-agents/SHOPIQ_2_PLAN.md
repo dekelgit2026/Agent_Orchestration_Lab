@@ -140,14 +140,14 @@ The judgement (still recommended? worth it for this use?) stays with the recomme
 ## 6. Build phases (each ends with a gate, matching the kit)
 | Phase | Work | Gate | Cost |
 |---|---|---|---|
-| P0 | `/unattended-spec`: draft `spec.md` 1–8 from CLAUDE.md, interview for §9 | approved §9 | $0 |
-| P1 | `build_watchlist.py`; `/make-nights` from the 5 real queries + fixtures | watchlist + nights 1–4 + `autonomy_cases.csv` | $0 |
+| P0 ✅ | `/unattended-spec`: draft `spec.md` 1–8 from CLAUDE.md, interview for §9 | approved §9 | $0 |
+| P1 ✅ | `build_watchlist.py`; `/make-nights` from the 5 real queries + fixtures | watchlist + nights 1–4 + `autonomy_cases.csv` | $0 |
 | P2 ✅ | `watch_check.py`, `shop_once.py`, `watcher.py`, permissions; Autopilot tab (dashboard + simulator); night 1 in shadow mode, watched live | **passed 8 Dec 2026**: 5 add_watch, 1 new-fit deal (W-58922f, 1 full search), 2 escalated, 0 real actions; $0.23, 57 s | one wake on the login |
-| P3 | Windows scheduled task (same command as the simulator); night 2 | duplicates skipped, PAUSE works | one wake per night |
-| P4 | Nights 3, 4, 5 (traps, flood, silent); `test_watcher.py` | all autonomy cases scored | $0 |
-| P5 | One live wake on the Claude login (announced first), real catalog | measured cost per wake, set the cost cap | ≈ $0.05–0.30 |
-| P6 | `decision_record.md` | promote or not, with numbers | $0 |
-| P7 | Class kit: a short student guide mapping each kit step to this example | a student can follow it | $0 |
+| P3 ✅ | Windows scheduled task (same command as the simulator); night 2 | **passed**: task fired by Windows (battery setting needed); 3 duplicates; PAUSE read 0 events | $0.16 + $0.08 |
+| P4 ✅ | Nights 3, 4, 5 (traps, flood, silent); `test_watcher.py` | **passed**: 16/16, critical 11/11 in 3 weeks in a row (`tools/score_cases.py`) | 18 wakes, ≈ $2 notional (login) |
+| P5 ✅ | One live wake on the Claude login (announced first), real catalog | **done**: due checks + live searches, 1 real deal; cap set to $0.50 per wake session (spec 9.5) | $0.21 + $0.70 searches |
+| P6 ✅ | `decision_record.md` | **stay in shadow**: 2 of 4 gate conditions met | $0 |
+| P7 ✅ | Class kit: a short student guide mapping each kit step to this example | `DEAL_WATCHER_CLASS_GUIDE.md` §4: results, pitfalls, commands | $0 |
 
 ## 7. Risks and honest limits
 - **Demo prices never move.** Fixtures are static, so Demo nights contain price-change rows tagged `SIM-` (like the
