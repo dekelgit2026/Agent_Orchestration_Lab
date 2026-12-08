@@ -30,6 +30,8 @@ App.show = v => {
   if (v === "inspect") window.Insp && Insp.open();
   if (v === "store") openStore();
   if (v === "runs") loadRuns();
+  if (v === "auto") window.Auto && Auto.open();
+  else window.Auto && Auto.close();
 };
 
 function seg(id, cb) {
