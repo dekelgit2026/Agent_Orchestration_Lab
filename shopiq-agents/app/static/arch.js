@@ -1,7 +1,7 @@
 /* Architecture view: lane diagram for Local / Operational, live + replay animation of a run, gap analysis. */
 const Arch = window.Arch = (() => {
   let data = null, mode = "local", selected = null, speed = 350, playing = null, counts = {};
-  const KIND_C = {client: "#60a5fa", output: "var(--val)", orchestrator: "var(--orch)", validator: "var(--val)", engine: "var(--store)",
+  const KIND_C = {supervisor: "#f472b6", check: "var(--warn)", client: "#60a5fa", output: "var(--val)", orchestrator: "var(--orch)", validator: "var(--val)", engine: "var(--store)",
                   tool: "var(--tool)", store: "var(--store)"};
   const STATUS_LBL = {ready: "Ready", partial: "Partial", missing: "Missing"};
 
@@ -10,6 +10,7 @@ const Arch = window.Arch = (() => {
   function colorOf(n) {
     if (mode === "operational") return null;
     if (n.kind === "agent") return App.META[n.id].c;
+    if (n.kind === "orchestrator") return "var(--orch)";
     return KIND_C[n.kind] || "var(--tool)";
   }
 
@@ -17,22 +18,25 @@ const Arch = window.Arch = (() => {
     await load();
     const d = data[mode];
     $("archSub").textContent = mode === "local"
-      ? "How the orchestration is wired on this machine today. Replay a run to watch delegation, tool calls, validation and re-delegation move through it."
+      ? "BEFORE (V2, Meeting 8): the shopper types a need and presses Run; the code orchestrator drives 4 agents. Replay a run to watch delegation, tool calls, validation and re-delegation."
+      : mode === "watcher"
+      ? "AFTER (ShopIQ 2.0): nobody presses Run. A schedule wakes one supervisor agent that re-checks past searches with code and calls the SAME pipeline as one tool. Dimmed = unchanged from V2; click any box."
       : "What a hosted, multi-user version needs. Colour = readiness: green exists today, amber partly there, red dashed missing. Click any box for the gap.";
     $("replayBar").style.display = mode === "local" ? "" : "none";
     $("lanes").style.gridTemplateColumns = `repeat(${d.lanes.length},1fr)`;
     $("lanes").innerHTML = d.lanes.map(l => `<div class="lane" data-lane="${l.id}"><h4>${l.label}</h4>${
       d.nodes.filter(n => n.lane === l.id).map(n => {
         const c = colorOf(n);
-        return `<div class="node ${mode === "operational" ? "st-" + n.status : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
+        return `<div class="node ${mode === "operational" ? "st-" + n.status : ""} ${n.change === "unchanged" ? "same" : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
           <div class="nl">${App.esc(n.label)}</div><div class="ns">${App.esc(n.sub || "")}</div>
-          ${mode === "operational" ? `<span class="badge pill ${n.status}">${STATUS_LBL[n.status]}</span>` : '<span class="cnt"></span>'}</div>`;
+          ${mode === "operational" ? `<span class="badge pill ${n.status}">${STATUS_LBL[n.status]}</span>`
+            : mode === "watcher" ? `<span class="badge pill ${n.change === "unchanged" ? "" : "partial"}">${App.esc(n.change)}</span>` : '<span class="cnt"></span>'}</div>`;
       }).join("")}</div>`).join("");
     document.querySelectorAll("#lanes .lane").forEach(l => { l.style.justifyContent = "center"; });
     document.querySelectorAll("#lanes .node").forEach(el => el.onclick = () => select(el.dataset.id));
     requestAnimationFrame(drawWires);
     legend(); extra(); gaps();
-    select(selected && d.nodes.find(n => n.id === selected) ? selected : d.nodes[mode === "local" ? 2 : 0].id);
+    select(selected && d.nodes.find(n => n.id === selected) ? selected : d.nodes[mode === "local" ? 2 : mode === "watcher" ? 3 : 0].id);
     if (mode === "local") applyCounts();
   }
 
@@ -76,8 +80,8 @@ const Arch = window.Arch = (() => {
     selected = id;
     document.querySelectorAll("#lanes .node").forEach(el => el.classList.toggle("sel", el.dataset.id === id));
     const n = data[mode].nodes.find(x => x.id === id); if (!n) return;
-    if (mode === "local") {
-      $("detail").innerHTML = `<div class="ptitle">Component</div><h3 style="margin:0 0 2px">${App.esc(n.label)}</h3><div class="muted mono" style="font-size:12px">${App.esc(n.file)}</div>
+    if (mode !== "operational") {
+      $("detail").innerHTML = `<div class="ptitle">Component${n.change ? ` · <span class="pill ${n.change === "unchanged" ? "" : "partial"}">${App.esc(n.change)}</span>` : ""}</div><h3 style="margin:0 0 2px">${App.esc(n.label)}</h3><div class="muted mono" style="font-size:12px">${App.esc(n.file)}</div>
         <div class="k">What it does</div><p>${App.esc(n.desc)}</p>
         ${counts[id] ? `<div class="k">In the replayed run</div><p>${counts[id]} event(s) touched this component.</p>` : ""}`;
     } else {
@@ -90,6 +94,19 @@ const Arch = window.Arch = (() => {
   }
 
   function extra() {
+    if (mode === "watcher") {
+      $("archExtra").innerHTML = `<div class="ptitle">Before → after</div>
+        <table class="ba"><tr><th></th><th>Before · V2</th><th>After · 2.0</th></tr>
+        <tr><td>Who presses Run</td><td>the shopper</td><td>a schedule (timer / Windows task)</td></tr>
+        <tr><td>Input</td><td>a typed need</td><td>past searches due for a re-check</td></tr>
+        <tr><td>Agents</td><td>4 + code orchestrator</td><td>same 4 + <b>1 supervisor</b> above them</td></tr>
+        <tr><td>Memory</td><td>price cache (SQLite)</td><td>+ watchlist, handled ids, price history</td></tr>
+        <tr><td>Output</td><td>top 3 + recommendation</td><td>digest + level-1 proposals + drafts</td></tr>
+        <tr><td>Stops</td><td>run budget</td><td>+ kill switch, flood &gt; 20, 3 searches, 10 proposals, cost cap</td></tr>
+        <tr><td>Cost</td><td>per run</td><td>per wake (~$0.23 measured) + runs it starts</td></tr></table>
+        <div class="muted" style="font-size:12px;margin-top:8px">Why one new agent: the wake routine runs as Claude (decision 1, same path as the students' kit). Written as code it would add no agent at all. See DEAL_WATCHER_CLASS_GUIDE.md §3.</div>`;
+      return;
+    }
     if (mode === "local") {
       $("archExtra").innerHTML = `<div class="ptitle">How a run flows (pipeline)</div><ol class="steps">
         <li><b>Intake</b> - category, need, budget required; must-haves parsed into hard rules. Missing -> ask once, stop.</li>
@@ -213,7 +230,9 @@ const Arch = window.Arch = (() => {
     if (!qt) { const tick = () => { if (!q.length) { qt = null; return; } apply(q.shift()); qt = setTimeout(tick, 160); }; tick(); }
   });
 
-  App.seg("archMode", v => { mode = v; render(); });
+  App.seg("archMode", v => { mode = v; selected = null; render();
+    $("caption").innerHTML = v === "watcher" ? '<span class="who muted">2.0</span><span class="muted">Watch it run for real in Autopilot → Scheduler simulator (Live run).</span>'
+      : '<span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span>'; });
   App.seg("speedSeg", v => { speed = +v; });
   $("replayBtn").onclick = async () => {
     if (playing) { clearTimeout(playing); playing = null; $("replayBtn").innerHTML = "&#9654; Replay"; return; }

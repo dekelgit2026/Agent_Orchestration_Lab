@@ -76,3 +76,7 @@
 .aplive .ev.say .k{color:var(--text)} .aplive .ev.tool .k{color:var(--run)} .aplive .ev.result .k{color:var(--dim)}
 .aplive .ev.result span:last-child{color:var(--muted);font-family:var(--mono,monospace);font-size:11.5px}
 .aplive .ev.denied .k,.aplive .ev.error .k{color:var(--bad)} .aplive .ev.done{background:rgba(52,211,153,.07)} .aplive .ev.done .k{color:var(--ok)}
+/* Architecture: before/after */
+#lanes .node.same{opacity:.55;border-style:dashed} #lanes .node.same:hover,#lanes .node.same.sel{opacity:.9}
+table.ba{width:100%;border-collapse:collapse;font-size:12.5px} table.ba th{text-align:left;color:var(--muted);font-weight:600;padding:4px 6px}
+table.ba td{padding:5px 6px;border-top:1px solid var(--line2);vertical-align:top} table.ba td:first-child{color:var(--muted);white-space:nowrap}
