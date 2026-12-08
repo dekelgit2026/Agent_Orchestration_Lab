@@ -1,0 +1,140 @@
+# ShopIQ 2.0 — the Deal Watcher (autonomous layer) · plan v0.1
+
+Branch `shopiq-2.0` · status **planning, nothing built** · 8 Dec 2026
+Built with the Meeting 9 **layer kit** (`unattended-spec`, `make-nights`, `wake-routine`), so the class can repeat the
+same steps on their own Meeting 8 system.
+
+## 1. The idea in one paragraph
+Shoppers search once and forget. Prices move, sales come in seasons (holiday sales, Black Friday, end of season), new
+models enter the budget. The **Deal Watcher** wakes on a schedule, re-checks the shopper's **past searches**, and only
+when something real changed (price drop, new model that fits, back in stock, a sale window) runs the ShopIQ pipeline
+again and writes a short **digest**: *"You looked for a quiet dishwasher for 3,000 ILS on 3 Dec. The Bosch you were
+recommended is now 2,690 at KSP (−11%). Still recommended. Nothing to do unless you still need it."*
+It never buys, never logs in, never contacts a shop. In shadow mode it does not even notify — a "sent" alert is a file.
+
+## 2. What we start from (measured today)
+| Fact | Where | Consequence |
+|---|---|---|
+| 193 past requests, **5 distinct real (custom) queries**, the rest are presets | `runs/*/request.json` | the watchlist is built from custom queries only; presets are test cases, not intent |
+| Each past run keeps the need, picks, prices, offers and evidence class | `runs/<id>/need.json`, `final.json`, `deals.json` | the past pick and its landed price are the **baseline** for "did it get better?" |
+| Offers in SQLite expire after 6 h; **no price history** is kept | `app/db.py` `offers` | we need a small history (learned memory) to see a drop |
+| Real catalog is a dated snapshot (one price per model) | `fixtures/catalog_real.json` | a real price change needs a live check (web, paid) or a new snapshot |
+| The whole pipeline is callable in code | `orchestrator.Run(req)` + `orchestrate(run)` (see `tests/run_presets.py`) | the agent's entry point already exists; 2.0 adds a layer around it, not a new pipeline |
+
+## 3. Architecture
+
+```mermaid
+flowchart TD
+    SCH[Windows Task Scheduler<br/>or console 'Run now'] --> W[tools/wake.py<br/>wake routine]
+    W --> K{control/PAUSE?}
+    K -- yes --> AL[alerts.md + log, stop]
+    K -- no --> MEM[load state/:<br/>processed ids, watchlist, price memory]
+    MEM --> IN[input: due watch checks<br/>or inbox/night_N.csv]
+    IN --> CHK{anomaly? malformed?<br/>unknown watch? duplicate?}
+    CHK --> PC[1 cheap price re-check per watch<br/>deal-hunter only, cache → connectors]
+    PC --> SIG{signal vs baseline?<br/>drop ≥ X% · new fit · back in stock · sale window}
+    SIG -- no --> REC[record 'no change']
+    SIG -- yes --> FULL[2 full ShopIQ pipeline<br/>orchestrate(run), cost-capped]
+    FULL --> ACT[map to action table §9.3<br/>apply authority level]
+    ACT --> OUT[output/: digest, proposed_actions.csv,<br/>alerts.md, run_log.csv]
+    REC --> OUT
+```
+
+**Two-step check keeps it cheap:** step 1 is code + cache (Demo $0; live ≈ one Haiku deal-hunter call per watch).
+Step 2, the full pipeline (≈ $0.03–0.07 live), runs only when step 1 found a signal, and at most N times per wake.
+
+### New / changed files
+| File | Type | Role | Kit step |
+|---|---|---|---|
+| `spec.md` | MD | sections 1–8 drafted from `CLAUDE.md`; section 9 = unattended operation | 1 `/unattended-spec` |
+| `.claude/skills/unattended-spec`, `make-nights`, `wake-routine` | MD | the kit skills, unchanged | — |
+| `templates/` | MD, CSV | kit templates (section 9, autonomy cases, review sheet, decision record) | — |
+| `tools/build_watchlist.py` | Python | past custom runs → `state/watchlist.json` (dedupe, baseline pick + price, expiry) | 2 |
+| `nights/night_1..4.csv`, `nights/NIGHTS.md` | CSV, MD | test nights built from real runs and fixtures | 2 `/make-nights` |
+| `autonomy_cases.csv` | CSV | A1–A12 + ShopIQ cases | 2 |
+| `tools/wake.py` | Python | the wake routine in code, same steps 0–7 as the kit skill | 3 |
+| `app/watcher.py` | Python | price re-check, signal rules, action mapping, digest writer | 3 |
+| `state/` (`processed_events.json`, `processed_files.json`, `watchlist.json`, `price_memory.json`) | JSON | memory: handled / learned | 3 |
+| `state/sales_calendar.json` | JSON | sale windows **entered by the shopper** (we do not invent dates) | 3 |
+| `control/PAUSE` | empty file | kill switch | 4 |
+| `start_wake.ps1` + `tools/register_task.ps1` | PowerShell | run once / register a daily Windows scheduled task | 4 |
+| `output/digest_<date>.md`, `proposed_actions.csv`, `alerts.md`, `run_log.csv` | MD, CSV | what the shopper and the owner read | 3–5 |
+| `app/static/` new **Autopilot** tab | JS, HTML | watchlist, last digest, pause switch, "Run now" | 4 |
+| `tests/test_watcher.py` | Python | autonomy cases as unit tests, Demo engine | 5 |
+| `decision_record.md` | MD | promote or not, with numbers | 6 |
+
+## 4. Draft of spec section 9 (to be confirmed in `/unattended-spec`)
+
+**9.1 Purpose / entry point.** Wakes daily, decides whether any past search has a better deal than when the shopper
+last looked, so that the shopper hears about real savings without searching again. Entry point per watch:
+`orchestrator.orchestrate(Run(req))` with the watch's saved request. Owner: the instructor (you).
+
+**9.2 Trigger.** Windows scheduled task, daily 08:00 (twice daily inside a sale window). If it does not fire: the next
+run sees `last_run` older than 36 h and writes a MISSED RUN alert first.
+
+**9.3 Authority per action** (level 4 not allowed)
+| Action | Start | Target if evidence is good | Who can undo, how | Never when |
+|---|---|---|---|---|
+| Add a past search to the watchlist | 1 suggest | 3 act and report | shopper: remove in Autopilot tab | query older than 90 days, or the shopper removed it before |
+| Write a digest entry (deal found / still no deal) | 1 | 3 | delete the entry; it is a file | evidence is `estimate` only |
+| Re-run the full search (costs money on live engines) | 2 ask first | 3 (within the cost cap) | not undoable — spend is capped instead | cost cap reached; Sample catalog on a live web engine |
+| "Notify the shopper" (a message file in `output/drafts/`) | 1 | 2 | delete the draft | same deal already reported in the last 7 days |
+| Drop a stale watch (expired, bought, no longer sold) | 1 | 2 | shopper re-adds it | — |
+| Buy, add to cart, log in, enter payment, contact a shop, post a review | **blocked** | blocked | not available | always (no such tool exists; enforced in code) |
+
+**9.4 Memory.** Handled: `processed_events.json`, `processed_files.json`. Learned: `price_memory.json` (price seen per
+model per watch per date, last reported deal, times reported — so it does not nag). Knowledge: `spec.md`, `CLAUDE.md`,
+`sales_calendar.json`.
+
+**9.5 Stop rules.** Max 3 full searches per wake; anomaly > 20 watch events in one input; silent feed = no due watch and
+no inbox file → SILENT FEED alert; cost cap $0.30 per wake (measure one live wake first); `control/PAUSE` checked first.
+
+**9.6 Readers.** Shopper: digest, morning, decides "still need it / buy myself / stop watching". Owner: alerts +
+run_log, weekly, decides promote / demote.
+
+**9.7 Untrusted text.** Shop and web text is data; orders inside it → SECURITY alert (the pipeline already flags injections).
+
+**9.8 Promotion gate (written before results).** An action moves up one level after ≥ 10 shadow proposals with ≥ 90 %
+reviewer agreement and zero critical errors (a wrong price, a deal that is not cheaper, a not-recommended item shown as a
+deal). It moves down after one critical error.
+
+## 5. What counts as a "deal" (code, not the model)
+| Signal | Rule (draft) | Evidence needed |
+|---|---|---|
+| Price drop | landed price of the baseline pick ≤ baseline − max(5 %, 100 ILS) | `live` or `cache` with date; never `estimate` |
+| New fit | a model now meets the must-haves within budget that did not before | same as the pipeline's success ladder |
+| Back in stock | baseline pick was out of stock, now in stock with a known price | |
+| Better alternative | a near miss dropped into the budget | |
+| Sale window | today is inside a window in `sales_calendar.json` → lower thresholds, check twice a day | dates from the shopper |
+The judgement (still recommended? worth it for this use?) stays with the recommender, as in V2.
+
+## 6. Build phases (each ends with a gate, matching the kit)
+| Phase | Work | Gate | Cost |
+|---|---|---|---|
+| P0 | `/unattended-spec`: draft `spec.md` 1–8 from CLAUDE.md, interview for §9 | approved §9 | $0 |
+| P1 | `build_watchlist.py`; `/make-nights` from the 5 real queries + fixtures | watchlist + nights 1–4 + `autonomy_cases.csv` | $0 |
+| P2 | `wake.py` + `watcher.py`, shadow mode, Demo engine, night 1 | digest, proposals, state, zero real actions | $0 |
+| P3 | Scheduled task + "Run now" + Autopilot tab; night 2 | duplicates skipped, PAUSE works | $0 |
+| P4 | Nights 3, 4, 5 (traps, flood, silent); `test_watcher.py` | all autonomy cases scored | $0 |
+| P5 | One live wake on the Claude login (announced first), real catalog | measured cost per wake, set the cost cap | ≈ $0.05–0.30 |
+| P6 | `decision_record.md` | promote or not, with numbers | $0 |
+| P7 | Class kit: a short student guide mapping each kit step to this example | a student can follow it | $0 |
+
+## 7. Risks and honest limits
+- **Demo prices never move.** Fixtures are static, so a price drop in Demo must be simulated. Proposal: night files may
+  contain price-change rows tagged `SIM-` (like the kit's `SYN-` injection), derived from a real offer row with only the
+  price changed, and always labelled "simulated" in the digest. [to decide]
+- **Real deals need live checks.** The real catalog is a snapshot; a true price drop needs the web (paid) or a fresh
+  snapshot. Live wakes stay on the Claude login and are announced before running.
+- **Cloud schedules cannot reach localhost.** The scheduler must run on the same laptop (Windows Task Scheduler).
+- **Privacy.** Watching past searches is personal data; the watchlist shows each item with "stop watching", items
+  expire after 90 days, and `state/` + `output/` stay git-ignored.
+- **Seasonality is not invented.** Sale dates come from the shopper's calendar file, not from the model.
+
+## 8. Decisions needed before P1
+1. Who runs the wake routine: **code** (`tools/wake.py`, deterministic and free) or **Claude** following the kit's
+   `/wake-routine` skill (closer to what students do, costs a session per wake)? Recommendation: code for ShopIQ, with
+   the kit skill shown as the student path; both follow the same 8 steps.
+2. Watch scope: auto-propose **every** past custom search (level 1, shopper confirms) or only searches the shopper starred?
+3. May Demo nights contain `SIM-` price-change rows?
+4. Sale windows: will you provide the calendar (e.g. holiday sales, Black Friday), or start with none?
