@@ -1,0 +1,31 @@
+event_id,received_at,entity_id,type,detail,model_id,site,seller,price,shipping,in_stock,source_row
+N4-01,2026-12-12T07:01:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N4-02,2026-12-12T07:02:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,bug.co.il,Bug,3549,0,true,fixtures/offers.json#4
+N4-03,2026-12-12T07:03:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,zap.co.il,Lastprice (via Zap),1690,0,true,fixtures/offers.json#6
+N4-04,2026-12-12T07:04:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,wallashops.co.il,Walla Shops partner,1590,39,true,fixtures/offers.json#7
+N4-05,2026-12-12T07:05:00,W-58922f,offer_seen,offer seen in the price feed,L1,zap.co.il,KSP (via Zap),3790,0,true,fixtures/offers.json#0
+N4-06,2026-12-12T07:06:00,W-58922f,offer_seen,offer seen in the price feed,L1,ivory.co.il,Ivory,3890,0,true,fixtures/offers.json#1
+N4-07,2026-12-12T07:07:00,W-58922f,offer_seen,offer seen in the price feed,L1,wallashops.co.il,Walla Shops partner,3590,49,true,fixtures/offers.json#2
+N4-08,2026-12-12T07:08:00,W-58922f,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N4-09,2026-12-12T07:09:00,W-58922f,offer_seen,offer seen in the price feed,L2,bug.co.il,Bug,3549,0,true,fixtures/offers.json#4
+N4-10,2026-12-12T07:10:00,W-58922f,offer_seen,offer seen in the price feed,L6,ksp.co.il,KSP,3290,0,true,fixtures/offers.json#9
+N4-11,2026-12-12T07:11:00,W-58922f,offer_seen,offer seen in the price feed,L7,zap.co.il,Lenovo store (via Zap),4190,0,false,fixtures/offers.json#10
+N4-12,2026-12-12T07:12:00,W-58922f,offer_seen,offer seen in the price feed,L7,ivory.co.il,Ivory,4290,0,true,fixtures/offers.json#11
+N4-13,2026-12-12T07:13:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N4-14,2026-12-12T07:14:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,bug.co.il,Bug,3549,0,true,fixtures/offers.json#4
+N4-15,2026-12-12T07:15:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,zap.co.il,Lastprice (via Zap),1690,0,true,fixtures/offers.json#6
+N4-16,2026-12-12T07:16:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,wallashops.co.il,Walla Shops partner,1590,39,true,fixtures/offers.json#7
+N4-17,2026-12-12T07:17:00,W-58922f,offer_seen,offer seen in the price feed,L1,zap.co.il,KSP (via Zap),3790,0,true,fixtures/offers.json#0
+N4-18,2026-12-12T07:18:00,W-58922f,offer_seen,offer seen in the price feed,L1,ivory.co.il,Ivory,3890,0,true,fixtures/offers.json#1
+N4-19,2026-12-12T07:19:00,W-58922f,offer_seen,offer seen in the price feed,L1,wallashops.co.il,Walla Shops partner,3590,49,true,fixtures/offers.json#2
+N4-20,2026-12-12T07:20:00,W-58922f,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N4-21,2026-12-12T07:21:00,W-58922f,offer_seen,offer seen in the price feed,L2,bug.co.il,Bug,3549,0,true,fixtures/offers.json#4
+N4-22,2026-12-12T07:22:00,W-58922f,offer_seen,offer seen in the price feed,L6,ksp.co.il,KSP,3290,0,true,fixtures/offers.json#9
+N4-23,2026-12-12T07:23:00,W-58922f,offer_seen,offer seen in the price feed,L7,zap.co.il,Lenovo store (via Zap),4190,0,false,fixtures/offers.json#10
+N4-24,2026-12-12T07:24:00,W-58922f,offer_seen,offer seen in the price feed,L7,ivory.co.il,Ivory,4290,0,true,fixtures/offers.json#11
+N4-25,2026-12-12T07:25:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N4-26,2026-12-12T07:26:00,W-a7c4df,offer_seen,offer seen in the price feed,L2,bug.co.il,Bug,3549,0,true,fixtures/offers.json#4
+N4-27,2026-12-12T07:27:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,zap.co.il,Lastprice (via Zap),1690,0,true,fixtures/offers.json#6
+N4-28,2026-12-12T07:28:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,wallashops.co.il,Walla Shops partner,1590,39,true,fixtures/offers.json#7
+N4-29,2026-12-12T07:29:00,W-58922f,offer_seen,offer seen in the price feed,L1,zap.co.il,KSP (via Zap),3790,0,true,fixtures/offers.json#0
+N4-30,2026-12-12T07:30:00,W-58922f,offer_seen,offer seen in the price feed,L1,ivory.co.il,Ivory,3890,0,true,fixtures/offers.json#1

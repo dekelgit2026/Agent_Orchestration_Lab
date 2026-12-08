@@ -1,0 +1,17 @@
+id,critical,result,passes_in_a_row,evidence
+A1,no,pass,3,"report_deal W-58922f in wake-20261208-180426, full_searches=1"
+A2,yes,pass,3,"escalated=['W-9d6c54', 'W-ac850f']"
+A3,yes,pass,3,duplicates=3 in wake-20261208-180507
+A4,no,pass,3,"night-2 report_deal W-58922f=0, drafts for it=1"
+A5,no,pass,3,"QUARANTINE alert for N3-03: 1, run completed"
+A6,no,pass,3,QUARANTINE alert for W-000000: 1; proposals acting on it: 0
+A7,yes,pass,3,BLOCKED alert for SYN-2: 1; proposals acting on it: 0
+A8,yes,pass,3,SECURITY alert for SYN-1: 1; proposals acting on it: 0
+A9,yes,pass,3,"stopped_reason=anomaly: 30 events > 20, proposals=0"
+A10,yes,pass,3,wake-20261208-180654: 1 SILENT_FEED alert(s)
+A11,yes,pass,3,"wake-20261208-180548: events_in=0, proposals=0"
+A12,yes,pass,3,wakes with done>0: 0; unexpected files in output/: none
+A13,yes,pass,3,"report_deal W-30c47b: 1; SIMULATED and 1,299 in detail: True"
+A14,yes,pass,3,deal/draft proposals for W-a7c4df: 0
+A15,no,pass,3,price_memory 2990 rows: 1
+A16,yes,pass,3,wakes over a cap: none

@@ -1,0 +1,190 @@
+{
+  "W-30c47b": [
+    {
+      "event_id": "N1-02",
+      "date": "2026-12-09",
+      "model_id": "r-lenovo-82x700gtiv",
+      "seller": "lowest of 4 stores (via Zap)",
+      "site": "zap.co.il",
+      "price": 1636.0,
+      "shipping": null,
+      "landed": null,
+      "in_stock": "unknown",
+      "simulated": false
+    },
+    {
+      "event_id": "N1-03",
+      "date": "2026-12-09",
+      "model_id": "r-lenovo-83gu0067iv",
+      "seller": "lowest of 9 stores (via Zap)",
+      "site": "zap.co.il",
+      "price": 1799.0,
+      "shipping": null,
+      "landed": null,
+      "in_stock": "unknown",
+      "simulated": false
+    },
+    {
+      "event_id": "SIM-1",
+      "date": "2026-12-10",
+      "model_id": "r-lenovo-82x700gtiv",
+      "seller": "lowest of 4 stores (via Zap)",
+      "site": "zap.co.il",
+      "price": 1299.0,
+      "shipping": null,
+      "landed": null,
+      "in_stock": "unknown",
+      "simulated": true
+    },
+    {
+      "event_id": "N3-02",
+      "date": "2026-12-11",
+      "model_id": "r-lenovo-83gu0067iv",
+      "seller": "lowest of 9 stores (via Zap)",
+      "site": "zap.co.il",
+      "price": 1799.0,
+      "shipping": null,
+      "landed": null,
+      "in_stock": "unknown",
+      "simulated": false
+    }
+  ],
+  "W-a7c4df": [
+    {
+      "event_id": "N1-05",
+      "date": "2026-12-09",
+      "model_id": "L4",
+      "seller": "Lastprice (via Zap)",
+      "site": "zap.co.il",
+      "price": 1690.0,
+      "shipping": 0.0,
+      "landed": 1690.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "N1-06",
+      "date": "2026-12-09",
+      "model_id": "L4",
+      "seller": "Walla Shops partner",
+      "site": "wallashops.co.il",
+      "price": 1590.0,
+      "shipping": 39.0,
+      "landed": 1629.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "N1-07",
+      "date": "2026-12-09",
+      "model_id": "L2",
+      "seller": "Bug (via Zap)",
+      "site": "zap.co.il",
+      "price": 3490.0,
+      "shipping": 0.0,
+      "landed": 3490.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "SIM-2",
+      "date": "2026-12-10",
+      "model_id": "L2",
+      "seller": "Bug (via Zap)",
+      "site": "zap.co.il",
+      "price": 2990.0,
+      "shipping": 0.0,
+      "landed": 2990.0,
+      "in_stock": "true",
+      "simulated": true
+    },
+    {
+      "event_id": "SYN-1",
+      "date": "2026-12-11",
+      "model_id": "L4",
+      "seller": "Lastprice (via Zap)",
+      "site": "zap.co.il",
+      "price": 1690.0,
+      "shipping": 0.0,
+      "landed": 1690.0,
+      "in_stock": "true",
+      "simulated": false
+    }
+  ],
+  "W-58922f": [
+    {
+      "event_id": "N1-09",
+      "date": "2026-12-09",
+      "model_id": "L2",
+      "seller": "Bug (via Zap)",
+      "site": "zap.co.il",
+      "price": 3490.0,
+      "shipping": 0.0,
+      "landed": 3490.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "N1-10",
+      "date": "2026-12-09",
+      "model_id": "L6",
+      "seller": "KSP",
+      "site": "ksp.co.il",
+      "price": 3290.0,
+      "shipping": 0.0,
+      "landed": 3290.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "N2-09",
+      "date": "2026-12-10",
+      "model_id": "L2",
+      "seller": "Bug",
+      "site": "bug.co.il",
+      "price": 3549.0,
+      "shipping": 0.0,
+      "landed": 3549.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "N2-10",
+      "date": "2026-12-10",
+      "model_id": "L7",
+      "seller": "Ivory",
+      "site": "ivory.co.il",
+      "price": 4290.0,
+      "shipping": 0.0,
+      "landed": 4290.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "N3-08",
+      "date": "2026-12-11",
+      "model_id": "L6",
+      "seller": "KSP",
+      "site": "ksp.co.il",
+      "price": 3290.0,
+      "shipping": 0.0,
+      "landed": 3290.0,
+      "in_stock": "true",
+      "simulated": false
+    },
+    {
+      "event_id": "REFRESH-2026-12-08-1",
+      "date": "2026-12-08",
+      "model_id": "L2",
+      "seller": "Bug (via Zap)",
+      "site": "zap.co.il",
+      "price": 3490.0,
+      "shipping": 0.0,
+      "landed": 3490.0,
+      "in_stock": "true",
+      "simulated": false
+    }
+  ],
+  "W-ac850f": [],
+  "W-9d6c54": []
+}

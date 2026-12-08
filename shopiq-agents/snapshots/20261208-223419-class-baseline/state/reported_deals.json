@@ -1,0 +1,27 @@
+{
+  "W-58922f": [
+    {
+      "model_id": "L6",
+      "price": 3290.0,
+      "simulated": false,
+      "run_id": "20261208-180432-7b6b",
+      "reported_on": "2026-12-08"
+    },
+    {
+      "model_id": "L2",
+      "price": 3490.0,
+      "simulated": false,
+      "run_id": "20261208-181010-1266",
+      "reported_on": "2026-12-08"
+    }
+  ],
+  "W-30c47b": [
+    {
+      "model_id": "r-lenovo-82x700gtiv",
+      "price": 1299.0,
+      "simulated": true,
+      "run_id": "20261208-180513-91b2",
+      "reported_on": "2026-12-08"
+    }
+  ]
+}

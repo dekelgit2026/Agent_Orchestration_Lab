@@ -24,7 +24,7 @@ best deal. Then the shopper forgot about it. Prices move, sales come and go, new
 changed.** The question of the day: *what changes when nobody presses Run?*
 
 ### 1.2 Instructor demo script
-Before class: `git switch shopiq-2.0`, then start the console for this branch:
+Before class (main, or tag `shopiq-v2.0`; on a fresh clone first `python shopiq-agentspputopilot.py --restore 20261208-223419-class-baseline`), start the console:
 ```powershell
 python shopiq-agents\app\server.py --port 8767
 ```
@@ -194,12 +194,13 @@ Cost per wake session: $0.04-0.32, typically $0.11 (flood, silence and pause wak
 - **Reset demo state**: clears `state/` (except the watchlist), `output/` and `inbox/`, but **saves a snapshot first**
   in `snapshots/`. Undo with `python app/autopilot.py --restore <snapshot name>`. The cost history and the case
   history are kept. The committed evidence (`autonomy_cases.csv`, `review_sheet.csv`, `decision_record.md`) is in git.
-- The 8 Dec results are saved as `snapshots/20261208-214254-manual` on the instructor laptop (local only).
+- The 8 Dec results (20 wakes) are in git as `snapshots/20261208-223419-class-baseline`. On a fresh clone (class
+  laptop) `state/` and `output/` are empty: run `python app/autopilot.py --restore 20261208-223419-class-baseline`
+  to see the dashboard as it was. A real wake on a fresh clone seeds the watchlist from `fixtures/watchlist_demo.json`.
 
 ### 4.4 Commands, in order
 ```powershell
-git switch shopiq-2.0
-cd shopiq-agents
+cd shopiq-agents          # shopiq-2.0 is merged into main (tag shopiq-v2.0)
 python tools/build_watchlist.py --demo                 # the 5 test watches (or --list / --confirm on your own runs)
 python app/server.py --port 8767                       # console: Autopilot + Architecture tabs
 python app/autopilot.py --mock --night 2               # scripted wake, $0, nothing saved

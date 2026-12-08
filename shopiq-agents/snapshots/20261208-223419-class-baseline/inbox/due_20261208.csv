@@ -1,0 +1,6 @@
+event_id,received_at,entity_id,type,detail,model_id,site,seller,price,shipping,in_stock,source_row
+DUE-20261208-01,2026-12-08T18:07:25,W-30c47b,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-30c47b
+DUE-20261208-02,2026-12-08T18:07:25,W-a7c4df,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-a7c4df
+DUE-20261208-03,2026-12-08T18:07:25,W-58922f,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-58922f
+DUE-20261208-04,2026-12-08T18:07:25,W-ac850f,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-ac850f
+DUE-20261208-05,2026-12-08T18:07:25,W-9d6c54,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-9d6c54

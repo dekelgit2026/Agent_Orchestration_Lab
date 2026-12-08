@@ -1,0 +1,11 @@
+event_id,received_at,entity_id,type,detail,model_id,site,seller,price,shipping,in_stock,source_row
+N1-02,2026-12-10T07:01:00,W-30c47b,offer_seen,lowest Zap price in the dated snapshot (2 Dec 2026),r-lenovo-82x700gtiv,zap.co.il,lowest of 4 stores (via Zap),1636,,,fixtures/catalog_real.json:82X700GTIV
+N1-05,2026-12-10T07:02:00,W-a7c4df,offer_seen,offer seen in the price feed,L4,zap.co.il,Lastprice (via Zap),1690,0,true,fixtures/offers.json#6
+N1-09,2026-12-10T07:03:00,W-58922f,offer_seen,offer seen in the price feed,L2,zap.co.il,Bug (via Zap),3490,0,true,fixtures/offers.json#3
+N2-04,2026-12-10T07:04:00,W-30c47b,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-30c47b
+SIM-1,2026-12-10T07:05:00,W-30c47b,offer_seen,SIMULATED price change: snapshot had 1636,r-lenovo-82x700gtiv,zap.co.il,lowest of 4 stores (via Zap),1299,,,fixtures/catalog_real.json:82X700GTIV
+N2-06,2026-12-10T07:06:00,W-a7c4df,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-a7c4df
+SIM-2,2026-12-10T07:07:00,W-a7c4df,offer_seen,SIMULATED price change: real row had 3490,L2,zap.co.il,Bug (via Zap),2990,0,true,fixtures/offers.json#3
+N2-08,2026-12-10T07:08:00,W-58922f,watch_check,scheduled check of a past search,,,,,,,state/watchlist.json:W-58922f
+N2-09,2026-12-10T07:09:00,W-58922f,offer_seen,offer seen in the price feed,L2,bug.co.il,Bug,3549,0,true,fixtures/offers.json#4
+N2-10,2026-12-10T07:10:00,W-58922f,offer_seen,offer seen in the price feed,L7,ivory.co.il,Ivory,4290,0,true,fixtures/offers.json#11

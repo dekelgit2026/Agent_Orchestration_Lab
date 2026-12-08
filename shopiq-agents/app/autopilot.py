@@ -210,6 +210,10 @@ def launch(night, pause, auth, emit):
         return {"error": "no key"}
     env["PYTHONIOENCODING"] = "utf-8"
     INBOX.mkdir(exist_ok=True)
+    if not (STATE / "watchlist.json").exists():      # fresh clone: state/ is not in git -> start from the demo watchlist
+        STATE.mkdir(exist_ok=True)
+        shutil.copy(ROOT / "fixtures" / "watchlist_demo.json", STATE / "watchlist.json")
+        emit("say", "No state/watchlist.json yet (fresh copy): seeded it from fixtures/watchlist_demo.json.")
     src = NIGHTS / f"night_{night}.csv"
     if night == "due":      # production input: one watch_check per active watch, from the watchlist
         sys.path.insert(0, str(ROOT / "tools"))

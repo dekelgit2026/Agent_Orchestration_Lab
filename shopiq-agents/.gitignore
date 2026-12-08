@@ -15,4 +15,5 @@ output/drafts/*
 !output/.gitkeep
 !output/drafts/
 !output/drafts/.gitkeep
-snapshots/
+snapshots/*
+!snapshots/20261208-223419-class-baseline/

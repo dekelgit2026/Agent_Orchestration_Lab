@@ -1,0 +1,8 @@
+run_id,started,file,events_in,duplicates,quarantined,proposed,done,escalated,stopped_reason,full_searches
+wake-20261208-180426,2026-12-08T18:04:26,night_1.csv,12,0,0,7,0,2,completed,1
+wake-20261208-180507,2026-12-08T18:05:07,night_2.csv,10,3,0,2,0,0,completed,1
+wake-20261208-180548,2026-12-08T18:05:48,,0,0,0,0,0,0,paused by kill switch,0
+wake-20261208-180603,2026-12-08T18:06:03,night_3.csv,9,0,2,0,0,1,completed,0
+wake-20261208-180636,2026-12-08T18:06:36,night_4.csv,30,0,0,0,0,0,anomaly: 30 events > 20,0
+wake-20261208-180654,2026-12-08T18:06:54,,0,0,0,0,0,0,silent feed: no new inbox file,0
+wake-20261208-180729,2026-12-08T18:07:29,due_20261208.csv,5,0,0,2,0,2,completed,3
