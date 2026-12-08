@@ -389,6 +389,8 @@ if __name__ == "__main__":
         n = args[args.index("--night") + 1] if "--night" in args else "1"
         n = n if n == "due" else int(n)
         au = args[args.index("--auth") + 1] if "--auth" in args else "login"
+        if "--refresh-days" in args:   # demo/measurement only: treat watches as due for a fresh search sooner
+            os.environ["WATCHER_REFRESH_DAYS"] = args[args.index("--refresh-days") + 1]
         if "--engine" in args:      # engine for the full searches the wake starts (default demo, $0)
             os.environ["WATCHER_ENGINE"] = args[args.index("--engine") + 1]
         launch(n, "--pause" in args, au, lambda k, s: print(f"{_now()[11:]} {k:6} {s}", flush=True))

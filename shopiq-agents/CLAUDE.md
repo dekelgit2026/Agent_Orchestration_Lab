@@ -67,6 +67,7 @@ Steps mapped to scripts:
   - `signal: refresh` (due check, no price feed, watch not searched for 7 days) -> `python tools/shop_once.py
     <watch_id> --wake <file name> --refresh`. Its `signal` / `deal_confirmed` decide: a confirmed `price_drop` or
     `new_fit` -> `report_deal` + `draft_message` as above (real prices, not simulated); otherwise "no change".
+    With a live engine a full search can take several minutes: give `shop_once.py` calls a 600000 ms Bash timeout.
   - `already_reported` set, or `signal: none` -> nothing to propose; one line in the digest.
   - Any SIMULATED price is written as "(SIMULATED)" everywhere it appears.
 - Step 6: `python tools/wake_input.py --mark <file>` (marks the file and its event ids), then write outputs.

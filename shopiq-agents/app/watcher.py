@@ -17,7 +17,7 @@ ANOMALY_LIMIT = 20          # spec 9.5
 MAX_FULL_SEARCHES = 3       # spec 9.5
 REPORT_QUIET_DAYS = 7       # spec 9.3: same deal not reported again within 7 days
 DROP_PCT, DROP_ILS = 0.05, 100   # plan 5: a drop counts when >= max(5 %, 100 ILS)
-REFRESH_DAYS = 7            # due-check path: no price feed -> a watch not searched for 7 days gets a fresh full search
+REFRESH_DAYS = int(os.environ.get("WATCHER_REFRESH_DAYS", "7"))   # due-check path: no price feed -> a watch not searched for 7 days gets a fresh full search
 
 
 def read_json(name, default):
