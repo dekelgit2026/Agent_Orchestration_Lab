@@ -1,6 +1,7 @@
 # ShopIQ 2.0 — the Deal Watcher (autonomous layer) · plan v0.1
 
 Branch `shopiq-2.0` · status **planning, decisions taken (§8), nothing built** · 8 Dec 2026
+Class guide (demo script, student steps, disclaimers, before/after): [DEAL_WATCHER_CLASS_GUIDE.md](DEAL_WATCHER_CLASS_GUIDE.md).
 Built with the Meeting 9 **layer kit** (`unattended-spec`, `make-nights`, `wake-routine`), so the class can repeat the
 same steps on their own Meeting 8 system.
 
