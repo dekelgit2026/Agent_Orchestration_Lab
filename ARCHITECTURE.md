@@ -325,4 +325,4 @@ in the console: Architecture → Local / Operational × Before / After.
 | W4 | No reviewer has filled `review_sheet.csv` | P6 | someone who did not build it reviews ≥ 10 live `report_deal` |
 | W5 | The trigger lives on one laptop (logged on, power settings) | P3: task skipped on battery until fixed | hosted scheduler (Operational After) |
 | W6 | Night fixtures are dated in the future; dates from inputs leaked into state once | P5 | state dates now use the real clock; fixtures kept as they are |
-| W7 | `ask_shopper` / `needs_human` / `escalate` action names vary between wakes | proposals CSV | fixed vocabulary in CLAUDE.md |
+| W7 | `ask_shopper` / `needs_human` / `escalate` action names vary between wakes | proposals CSV | fixed: vocabulary listed in CLAUDE.md (8 Dec); confirm on the next wakes |
