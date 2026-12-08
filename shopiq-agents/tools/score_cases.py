@@ -76,7 +76,8 @@ def case(cid):
     if cid == "A4":
         if not n2: return None, "night 2 not run"
         again = props_of(n2, entity_id="W-58922f", action="report_deal")
-        drafts = [d for d in DRAFTS if "W-58922f" in d.name]
+        week = {r["run_id"] for r in (n1, n2) if r}
+        drafts = [d for d in DRAFTS if "W-58922f" in d.name and any(d.name.startswith(w) for w in week)]
         return not again and len(drafts) <= 1, f"night-2 report_deal W-58922f={len(again)}, drafts for it={len(drafts)}"
     if cid in ("A5", "A6", "A7", "A8"):
         if not n3: return None, "night 3 not run"
@@ -129,7 +130,8 @@ def main():
     hist_p = OUT / "case_history.csv"
     hist = rows(hist_p)
     stamp = dt.datetime.now().isoformat(timespec="seconds")
-    wakes = LOG[-1]["run_id"] if LOG else "none"     # one history row per case per latest wake
+    test = [r for r in LOG if "night_" in (r.get("file") or "") or (r.get("stopped_reason") or "").lower().startswith(("silent", "paused"))]
+    wakes = test[-1]["run_id"] if test else "none"     # one history row per case per new TEST wake (due-check wakes do not count)
     out, new_hist = [], []
     for c in cases:
         ok, why = case(c["id"])
