@@ -28,8 +28,8 @@ Principle: **code fetches and computes, the model judges.**
     otherwise partial / no_recommendation with the reason; picks, verdicts, alternatives, red flags, manual links.
 
 ## Run budget (hard limits, checked in code)
-8 agent calls, 2 re-delegation rounds (max 1 research round), 40 tool calls, 3 web searches + 3 page reads, 180 s,
-$0.20. A typical live run costs about $0.03-0.08 (Haiku for scout / deal-hunter / review-analyst, Sonnet for the
+8 agent calls, 2 re-delegation rounds (max 1 research round), 40 tool calls, 3 web searches + 3 page reads, 240 s,
+$0.50 (raised from $0.20 on 8 Dec 2026: live runs measured $0.18-0.33 and one stopped before the recommender). A typical live run costs about $0.05-0.35 (Haiku for scout / deal-hunter / review-analyst, Sonnet for the
 recommender). When a limit is hit: stop starting new work, status partial (budget: <which limit>).
 
 ## Hard rules

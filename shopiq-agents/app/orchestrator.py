@@ -32,10 +32,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
 LIMITS = {"product-scout": 8, "deal-hunter": 14, "review-analyst": 8, "recommender": 2, "shop-solo": 30}   # per agent call
 # Run budget (V2, lean): checked before every agent call; the web budget is shared by the whole run.
-RUN_LIMITS = {"agent_calls": 8, "rounds": 2, "research_rounds": 2, "tool_calls": 40, "wall_s": 180, "cost_usd": 0.20,
+RUN_LIMITS = {"agent_calls": 8, "rounds": 2, "research_rounds": 2, "tool_calls": 40, "wall_s": 240, "cost_usd": 0.50,
               "web_search": 3, "web_fetch": 3}
 MAX_SUBAGENT_CALLS, MAX_ROUNDS = RUN_LIMITS["agent_calls"], RUN_LIMITS["rounds"]
-COST_ESTIMATE = {"demo": "$0 (scripted, no model)", "api": "~$0.03-0.08 (cap $0.20)", "claude-code": "subscription (cap $0.20 API-equivalent)"}
+COST_ESTIMATE = {"demo": "$0 (scripted, no model)", "api": "~$0.05-0.35 (cap $0.50)", "claude-code": "subscription (cap $0.50 API-equivalent)"}
 
 
 class BudgetStop(Exception):
