@@ -66,9 +66,29 @@ Step 2, the full pipeline (≈ $0.03–0.07 live), runs only when step 1 found a
 | `control/PAUSE` | empty file | kill switch | 4 |
 | `start_wake.ps1` + `tools/register_task.ps1` | PowerShell | run `claude -p "/wake-routine"` once (login, no API key) / register a daily Windows scheduled task | 4 |
 | `output/digest_<date>.md`, `proposed_actions.csv`, `alerts.md`, `run_log.csv` | MD, CSV | what the shopper and the owner read | 3–5 |
-| `app/static/` new **Autopilot** tab | JS, HTML | watchlist, last digest, pause switch, "Run now" | 4 |
+| `app/static/` new **Autopilot** tab + `app/autopilot.py` (server side) | JS, HTML, Python | A. dashboard of wakes; B. scheduler simulator (see §3a) | 2–3 |
 | `tests/test_watcher.py` | Python | autonomy cases as unit tests, Demo engine | 5 |
 | `decision_record.md` | MD | promote or not, with numbers | 6 |
+
+## 3a. Autopilot tab (console, localhost:8766)
+**A. Dashboard: what ran and how it went**
+- Night timeline: one card per wake (time, input file, events, duplicates, quarantined, proposals, full searches,
+  cost, stop reason), read from `output/run_log.csv`.
+- Watchlist with baseline and latest price seen; "keep watching" / "stop watching" (the shopper's level-1 decision).
+- Alerts first, then the latest digest as the shopper reads it.
+- Review: agree / disagree per proposal → `review_sheet.csv`; promotion-gate counters; autonomy cases A1–A16 pass / fail.
+
+**B. Scheduler simulator: "as if I'm not there"**
+- Pick the input (night 1–4, or no file = night 5), kill switch on/off, a countdown (e.g. 3:00), **Arm**.
+- Preview at arm time: kill switch, the file that will arrive, rows vs the flood limit, due watches, expected cost.
+- The timer lives in the **server**, so the run fires even if the tab is closed; reopening shows the full log.
+- At 0:00 the server copies the night into `inbox/` and starts the same command the real scheduled task uses
+  (`claude -p "/wake-routine"`, restricted permissions, `--output-format stream-json`); every step streams into the tab
+  and new files in `output/` light up.
+- **Wake authentication, per student ("to each their own"):** Claude login (default; `ANTHROPIC_API_KEY` removed, as
+  in V2) or the student's API key from `.env` (billed per token). Chosen in the tab and in `start_wake.ps1`; the run card
+  shows which one was used and the cost (or API-equivalent estimate on the login).
+- No code-only "rehearsal" mode: every student has a Claude account, CLI and an API key.
 
 ## 4. Draft of spec section 9 (to be confirmed in `/unattended-spec`)
 
@@ -121,8 +141,8 @@ The judgement (still recommended? worth it for this use?) stays with the recomme
 |---|---|---|---|
 | P0 | `/unattended-spec`: draft `spec.md` 1–8 from CLAUDE.md, interview for §9 | approved §9 | $0 |
 | P1 | `build_watchlist.py`; `/make-nights` from the 5 real queries + fixtures | watchlist + nights 1–4 + `autonomy_cases.csv` | $0 |
-| P2 | `wake.py` + `watcher.py`, shadow mode, Demo engine, night 1 | digest, proposals, state, zero real actions | $0 |
-| P3 | Scheduled task + "Run now" + Autopilot tab; night 2 | duplicates skipped, PAUSE works | $0 |
+| P2 | `watch_check.py`, `shop_once.py`, `watcher.py`, permissions; Autopilot tab (dashboard + simulator); night 1 in shadow mode, watched live | digest, proposals, state, zero real actions, run visible in the tab | one wake on the login |
+| P3 | Windows scheduled task (same command as the simulator); night 2 | duplicates skipped, PAUSE works | one wake per night |
 | P4 | Nights 3, 4, 5 (traps, flood, silent); `test_watcher.py` | all autonomy cases scored | $0 |
 | P5 | One live wake on the Claude login (announced first), real catalog | measured cost per wake, set the cost cap | ≈ $0.05–0.30 |
 | P6 | `decision_record.md` | promote or not, with numbers | $0 |
@@ -147,3 +167,5 @@ The judgement (still recommended? worth it for this use?) stays with the recomme
 2. **Watch scope: every past custom search** is proposed as a watch (level 1); the shopper confirms or removes it. 90-day expiry.
 3. **Demo nights may contain `SIM-` price-change rows**, always labelled simulated.
 4. **Sale calendar starts empty**; the mechanism is built, dates are added later by the shopper.
+5. **Autopilot tab** with a dashboard and a scheduler simulator (§3a); the wake runs on the Claude login or the
+   student's API key, chosen per student.
