@@ -6,6 +6,7 @@ Same launcher from a terminal or a Windows scheduled task:
     python app/autopilot.py --once --night 1 --auth login [--pause]
     python app/autopilot.py --once --night due --auth login [--engine claude-code]   (production: due checks)
     python app/autopilot.py --reset            (clear state/ except the watchlist, output/ and inbox/)
+    python app/autopilot.py --sequence --auth login   (reset, nights 1, 2, 3+PAUSE, 3, 4, 5, then score the cases)
 """
 import csv
 import datetime as dt
@@ -374,7 +375,15 @@ def overview():
 if __name__ == "__main__":
     args = sys.argv[1:]
     sys.path.insert(0, str(ROOT / "app"))
-    if "--reset" in args:
+    if "--sequence" in args:    # P4: the whole test week from a clean state, then score (3 of these = "3 in a row")
+        au = args[args.index("--auth") + 1] if "--auth" in args else "login"
+        say = lambda k, s: print(f"{_now()[11:]} {k:6} {s}", flush=True) if k in ("say", "done", "stop", "alert", "denied") else None
+        print(json.dumps({"reset": len(reset_demo()["removed"])}))
+        for n, pz in ((1, False), (2, False), (3, True), (3, False), (4, False), (5, False)):
+            print(f"=== night {n}{' (kill switch)' if pz else ''}", flush=True)
+            launch(n, pz, au, say)
+        subprocess.run([sys.executable, str(ROOT / "tools" / "score_cases.py")], cwd=str(ROOT))
+    elif "--reset" in args:
         print(json.dumps(reset_demo(), indent=2))
     elif "--once" in args:
         n = args[args.index("--night") + 1] if "--night" in args else "1"

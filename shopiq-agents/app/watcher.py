@@ -17,6 +17,7 @@ ANOMALY_LIMIT = 20          # spec 9.5
 MAX_FULL_SEARCHES = 3       # spec 9.5
 REPORT_QUIET_DAYS = 7       # spec 9.3: same deal not reported again within 7 days
 DROP_PCT, DROP_ILS = 0.05, 100   # plan 5: a drop counts when >= max(5 %, 100 ILS)
+REFRESH_DAYS = 7            # due-check path: no price feed -> a watch not searched for 7 days gets a fresh full search
 
 
 def read_json(name, default):
@@ -182,6 +183,12 @@ def evaluate(watch, rows, today=None):
                        "shipping_unknown": total is None, "in_budget": compare <= budget, "simulated": is_simulated(r["event_id"])})
     if not usable:
         out["reason"] = "no usable offer in this input" if offers else "no new prices for this watch in this input"
+        last = last_search_day(watch)
+        age = (dt.date.fromisoformat(today) - dt.date.fromisoformat(last)).days if last else None
+        if not offers and any(r.get("type") == "watch_check" and str(r.get("event_id", "")).startswith("DUE-") for r in rows) and (age is None or age >= REFRESH_DAYS):
+            out.update(signal="refresh", full_search_needed=True,
+                       reason=f"no price feed for this watch; last searched {last or 'never'} ({age} days ago, refresh every "
+                              f"{REFRESH_DAYS}): run one fresh full search and compare it with what the shopper was told")
         return out
     best = min(usable, key=lambda o: o["compare"])
     out["best_now"] = best
@@ -236,6 +243,26 @@ def mark_watch_proposed(watch_id, when):
     data = read_json("watch_proposals.json", {})
     data.setdefault(watch_id, when)
     write_json("watch_proposals.json", data)
+
+
+def last_search_day(watch):
+    days = [str(watch.get("last_seen") or "")[:10], str(read_json("refreshes.json", {}).get(watch["watch_id"]) or "")[:10]]
+    days = [d for d in days if d]
+    return max(days) if days else None
+
+
+def picks_as_offers(watch_id, picks, when):
+    """Fresh pipeline picks -> offer rows, so the SAME deal rules judge a refresh. Not-recommended picks are dropped."""
+    rows = []
+    for i, p in enumerate(picks or [], 1):
+        o = p.get("offer") or {}
+        if p.get("verdict") not in ("recommended", "acceptable") or o.get("price") is None:
+            continue
+        ship = o.get("shipping")
+        rows.append({"event_id": f"REFRESH-{when}-{i}", "received_at": when, "entity_id": watch_id, "type": "offer_seen",
+                     "model_id": p.get("model_id"), "site": o.get("site"), "seller": o.get("seller"), "price": o.get("price"),
+                     "shipping": ship if isinstance(ship, (int, float)) else "", "in_stock": str(o.get("in_stock", "")).lower()})
+    return rows
 
 
 def full_search_count(wake_id):

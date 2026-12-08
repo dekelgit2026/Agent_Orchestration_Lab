@@ -1,6 +1,7 @@
 """Deal Watcher step 2 - run the unchanged ShopIQ pipeline once for a watch, so the recommender re-judges the deal.
 
 python tools/shop_once.py <watch_id> --wake <input file name> --model <model_id> --price <price from watch_check>
+python tools/shop_once.py <watch_id> --wake <input file name> --refresh     (signal "refresh": due check, no feed)
 
 - Only after watch_check.py said full_search_needed = true.
 - Max 3 per wake (spec 9.5), counted in code per --wake id; the 4th call is refused.
@@ -27,10 +28,13 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("watch_id")
     ap.add_argument("--wake", required=True)
-    ap.add_argument("--model", required=True)
-    ap.add_argument("--price", type=float, required=True)
+    ap.add_argument("--model")
+    ap.add_argument("--price", type=float)
+    ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--simulated", action="store_true")
     a = ap.parse_args(argv)
+    if not a.refresh and (a.model is None or a.price is None):
+        ap.error("--model and --price are required unless --refresh")
     w = watcher.watches().get(a.watch_id)
     if not w:
         print(json.dumps({"error": "unknown watch"}))
@@ -54,6 +58,28 @@ def main(argv):
         orchestrator.orchestrate(run)
     f = run.final or {}
     picks = f.get("picks") or []
+    if a.refresh:
+        today = dt.date.today().isoformat()
+        rows = watcher.picks_as_offers(a.watch_id, picks, today)
+        watcher.remember_offers(a.watch_id, rows)
+        data = watcher.read_json("refreshes.json", {})
+        data[a.watch_id] = today
+        watcher.write_json("refreshes.json", data)
+        res = watcher.evaluate(w, rows, today)
+        ok = res["signal"] in ("price_drop", "new_fit") and not res.get("already_reported")
+        best = res.get("best_now") or {}
+        out = {"watch_id": a.watch_id, "run_id": run.id, "full_search_no": n, "engine": req["engine"], "mode": "refresh",
+               "status": f.get("status"), "status_reason": f.get("status_reason"),
+               "decision": (f.get("decision") or {}).get("verdict"), "signal": res["signal"], "reason": res["reason"],
+               "deal_confirmed": ok, "deal_model": best.get("model_id"), "deal_price": best.get("compare"),
+               "simulated": False, "shipping_unknown": best.get("shipping_unknown"),
+               "pipeline_top_pick": {k: picks[0].get(k) for k in ("model_id", "brand", "model", "verdict")} if picks else None,
+               "note": "prices come from this fresh full search (engine " + req["engine"] + "); rules from watcher.evaluate"}
+        if ok:
+            watcher.mark_reported(a.watch_id, {"model_id": best.get("model_id"), "price": best.get("compare"), "simulated": False,
+                                               "run_id": run.id}, today)
+        print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
+        return 0
     match = next((p for p in picks if p.get("model_id") == a.model), None)
     ok = bool(match and match.get("verdict") in ("recommended", "acceptable"))
     pick = match or (picks[0] if picks else None)

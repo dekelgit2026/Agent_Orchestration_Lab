@@ -115,6 +115,21 @@ class WatcherRules(unittest.TestCase):
         self.assertTrue(t["already_processed_file"])
         self.assertEqual(sorted(t["duplicates"]), ["M1", "M2"])
 
+    def test_due_check_without_feed_asks_for_a_refresh(self):
+        due = {"event_id": "DUE-1", "received_at": "2026-12-20T08:00:00", "entity_id": "W-30c47b", "type": "watch_check"}
+        r = watcher.evaluate(self.w["W-30c47b"], [due], "2026-12-20")
+        self.assertEqual(r["signal"], "refresh")
+        self.assertTrue(r["full_search_needed"])
+        watcher.write_json("refreshes.json", {"W-30c47b": "2026-12-18"})
+        self.assertEqual(watcher.evaluate(self.w["W-30c47b"], [due], "2026-12-20")["signal"], "none")
+
+    def test_refresh_picks_are_judged_by_the_same_rules(self):
+        picks = [{"model_id": IDEAPAD, "verdict": "acceptable", "offer": {"price": 1299, "shipping": 0, "in_stock": True}},
+                 {"model_id": "x", "verdict": "not_recommended", "offer": {"price": 900, "shipping": 0, "in_stock": True}}]
+        rows = watcher.picks_as_offers("W-30c47b", picks, "2026-12-20")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(watcher.evaluate(self.w["W-30c47b"], rows, "2026-12-20")["signal"], "price_drop")
+
     def test_add_watch_is_proposed_once(self):
         self.assertTrue(self.ev("W-30c47b", [])["watch_proposal_needed"])
         watcher.mark_watch_proposed("W-30c47b", "2026-12-08")
