@@ -124,7 +124,10 @@ Read and Write inside `shopiq-agents/` and the two scripts above, and denies eve
 - Max actions per run: **10 proposals**, and at most **3 full searches** (`shop_once.py`) per run.
 - Anomaly rule: more than **20** watch events in one input → act on none, ANOMALY alert, stop.
 - Silent-feed rule: no due watch and no new inbox file → SILENT FEED alert (never "all quiet").
-- Run cost limit: Demo $0. Live: **[to decide]** after one measured live wake (P5); working cap $0.30.
+- Run cost limit: Demo $0 inside the pipeline. The wake itself is one Claude session (Sonnet). **Measured 8 Dec 2026
+  (P2, night 1, login): $0.23 notional, 24 turns, 57 s.** A first try with the user's connectors loaded spent $0.32 in
+  3 turns and was stopped by the cap, so the wake runs with no MCP servers. Working cap $1.00 per wake while
+  measuring; the final cap is **[to decide]** after nights 2-5 (P4) and the live catalog wake (P5).
 - Kill switch: `control/PAUSE` stops the run before anything else. Owner: **the instructor**.
 
 ### 9.6 Who reads what, and when [Loop: observe]

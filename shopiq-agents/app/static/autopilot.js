@@ -117,7 +117,9 @@
     S.data = d;
     $("apPause").textContent = "Kill switch: " + (d.pause ? "ON" : "off");
     $("apPause").classList.toggle("on", d.pause);
-    $("apBanner").innerHTML = d.sim.launch_enabled ? "" :
+    const spent = (d.costs || []).reduce((a, r) => a + (Number(r.cost_usd) || 0), 0);
+    $("apBanner").innerHTML = d.sim.launch_enabled ?
+      `<b>Live wakes.</b> At 0:00 the night file is copied to inbox/ and <span class="mono">claude -p "/wake-routine"</span> really runs (web off, allow-list only, cap $1.00). Shadow mode: proposals and drafts are files; nothing is bought or sent. Wakes so far: ${(d.costs || []).length}, $${spent.toFixed(3)}.` :
       `<b>UI preview.</b> The scheduler arms and counts down for real, but at 0:00 it only shows what would happen: no file is copied and Claude is not started. The wake routine is built in P2.`;
     const apiBtn = $("apAuth").querySelector('[data-v="api"]');
     apiBtn.disabled = !d.api_key; apiBtn.title = d.api_key ? "uses ANTHROPIC_API_KEY from .env (billed)" : "no ANTHROPIC_API_KEY in .env";
@@ -167,6 +169,11 @@
     sim(r, true);
   };
   $("apCancel").onclick = async () => sim(await api("/api/autopilot/cancel", {}), true);
+  $("apReset").onclick = async () => {
+    if (!confirm("Clear state/ (keeps the watchlist), output/ and inbox/? Runs in runs/ are kept.")) return;
+    const r = await api("/api/autopilot/reset", {}); S.since = 0; $("apLive").innerHTML = "";
+    alert(`Removed ${r.removed.length} file(s).`); refresh();
+  };
   $("apPause").onclick = async () => { await api("/api/autopilot/pause", {on: !S.data?.pause}); refresh(); };
   document.querySelectorAll(".apquick button").forEach(b => b.onclick = () => { $("apTime").value = mmss(Number(b.dataset.s)); });
   seg("apNight", "night"); seg("apAuth", "auth");

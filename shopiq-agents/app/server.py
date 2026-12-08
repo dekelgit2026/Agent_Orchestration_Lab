@@ -166,6 +166,8 @@ class H(BaseHTTPRequestHandler):
             out = autopilot.arm(req.get("night", 1), req.get("seconds", 180), req.get("pause", False), req.get("auth", "login"))
         elif action == "cancel":
             out = autopilot.cancel()
+        elif action == "reset":
+            out = autopilot.reset_demo()
         elif action == "pause":
             out = autopilot.set_pause(bool(req.get("on")))
         elif action == "watch" and req.get("decision") in ("confirmed", "removed"):

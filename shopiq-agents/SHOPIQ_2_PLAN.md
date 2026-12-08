@@ -116,7 +116,7 @@ model per watch per date, last reported deal, times reported — so it does not 
 `sales_calendar.json`.
 
 **9.5 Stop rules.** Max 3 full searches per wake; anomaly > 20 watch events in one input; silent feed = no due watch and
-no inbox file → SILENT FEED alert; cost cap $0.30 per wake (measure one live wake first); `control/PAUSE` checked first.
+no inbox file → SILENT FEED alert; cost cap $1.00 per wake while measuring (night 1 measured $0.23; see spec 9.5); `control/PAUSE` checked first.
 
 **9.6 Readers.** Shopper: digest, morning, decides "still need it / buy myself / stop watching". Owner: alerts +
 run_log, weekly, decides promote / demote.
@@ -142,7 +142,7 @@ The judgement (still recommended? worth it for this use?) stays with the recomme
 |---|---|---|---|
 | P0 | `/unattended-spec`: draft `spec.md` 1–8 from CLAUDE.md, interview for §9 | approved §9 | $0 |
 | P1 | `build_watchlist.py`; `/make-nights` from the 5 real queries + fixtures | watchlist + nights 1–4 + `autonomy_cases.csv` | $0 |
-| P2 | `watch_check.py`, `shop_once.py`, `watcher.py`, permissions; Autopilot tab (dashboard + simulator); night 1 in shadow mode, watched live | digest, proposals, state, zero real actions, run visible in the tab | one wake on the login |
+| P2 ✅ | `watch_check.py`, `shop_once.py`, `watcher.py`, permissions; Autopilot tab (dashboard + simulator); night 1 in shadow mode, watched live | **passed 8 Dec 2026**: 5 add_watch, 1 new-fit deal (W-58922f, 1 full search), 2 escalated, 0 real actions; $0.23, 57 s | one wake on the login |
 | P3 | Windows scheduled task (same command as the simulator); night 2 | duplicates skipped, PAUSE works | one wake per night |
 | P4 | Nights 3, 4, 5 (traps, flood, silent); `test_watcher.py` | all autonomy cases scored | $0 |
 | P5 | One live wake on the Claude login (announced first), real catalog | measured cost per wake, set the cost cap | ≈ $0.05–0.30 |

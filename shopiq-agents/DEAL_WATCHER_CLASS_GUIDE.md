@@ -3,8 +3,9 @@
 What this is: the worked example for the **layer kit** ("make your Meeting 8 system wake up on its own"). The
 instructor runs it live on ShopIQ; students repeat the same steps on their own Meeting 8 system.
 
-Status on 8 Dec 2026, branch `shopiq-2.0`: **P0 (spec) and P1 (watchlist, test nights) are done. The Autopilot tab
-exists as a UI preview. The wake routine itself (P2) is not built yet, so nothing runs on its own today.** See §2.
+Status on 8 Dec 2026, branch `shopiq-2.0`: **P0 (spec), P1 (watchlist, test nights) and P2 (real wake on demand) are
+done.** The first real wake (night 1, Claude login) passed its gate: 5 watch proposals, 1 deal, 2 escalations, zero real
+actions, $0.23, 57 s. **The schedule is still the in-app timer or a manual start: the Windows task is P3.** See §2.
 
 - [1. Live demo and student instructions](#1-live-demo-and-student-instructions)
 - [2. Disclaimers: the inbox, and what is (not) autonomous yet](#2-disclaimers-the-inbox-and-what-is-not-autonomous-yet)
@@ -33,11 +34,11 @@ Open http://localhost:8767 → **Autopilot 2.0** in the sidebar.
 | 2 | The watchlist: 5 real past searches and what the shopper was told | Autopilot → Watchlist; `state/watchlist.json` | Past queries become **memory**. Most ended badly (no offers, gate unanswered, not recommended): that is where a watcher is useful. | ready |
 | 3 | The test nights: real rows, `SIM-` price changes, `SYN-` traps, flood, missing night | `nights/NIGHTS.md` | Expected behaviour is written **before** any run, from the spec, not from what a model does. | ready |
 | 4 | The autonomy cases A1–A16 | Autopilot → Autonomy cases; `autonomy_cases.csv` | The tests of an unattended agent are about duplicates, traps, floods and silence, not only about the answer. | ready |
-| 5 | Arm the scheduler: night 1, 0:30, Claude login | Autopilot → Scheduler simulator | The timer is in the server: close the tab and it still fires. "As if I'm not there." | **preview** (shows what would happen) |
-| 6 | Kill switch on, night 3 | Kill switch toggle, or "Test the kill switch on this run" | The first thing a wake checks is whether it is allowed to run. | **preview** |
-| 7 | Night 4 (30 rows) and night 5 (no file) | Simulator | An unattended agent must stop on a flood and shout on silence. | **preview** |
-| 8 | A real wake on night 1, watched live; digest, proposals, alerts | Live run, Dashboard | Same command as the 08:00 task. Nothing is bought or sent: a "sent" message is a file. | after P2 |
-| 9 | Night 2: 3 duplicates skipped, SIM-1 price drop reported as *simulated* | Dashboard, digest | "Run twice, act once." Memory decides what is new. | after P2 |
+| 5 | "Reset demo state", then arm the scheduler: night 1, 0:30, Claude login | Autopilot → Scheduler simulator | The timer is in the server: close the tab and it still fires. "As if I'm not there." | ready (real wake) |
+| 6 | Kill switch on, night 3 | Kill switch toggle, or "Test the kill switch on this run" | The first thing a wake checks is whether it is allowed to run. | ready, not yet scored (P4) |
+| 7 | Night 4 (30 rows) and night 5 (no file) | Simulator | An unattended agent must stop on a flood and shout on silence. | ready, not yet scored (P4) |
+| 8 | The wake streams live: each script call, each result, the cost; then digest, proposals, draft | Live run, Dashboard | Same command as the 08:00 task (`start_wake.ps1`). Nothing is bought or sent: a "sent" message is a file. | ready (passed 8 Dec) |
+| 9 | Night 2: 3 duplicates skipped, SIM-1 price drop reported as *simulated* | Dashboard, digest | "Run twice, act once." Memory decides what is new. | ready, not yet run |
 | 10 | Review the proposals (agree / disagree) and read the promotion gate | Proposals, `decision_record.md` | Autonomy is earned with numbers, written before the results. | after P2 |
 
 ### 1.3 Student instructions (your own Meeting 8 system)
@@ -48,7 +49,7 @@ Follow the kit README. Do not replace your system; the kit only adds files.
 | 0 | Copy the 3 kit skills into `.claude/skills/`, `templates/` into your folder; create `inbox`, `state`, `control`, `nights`, `output/drafts` | `/` shows `unattended-spec`, `make-nights`, `wake-routine` | `shopiq-agents/.claude/skills/`, `templates/` |
 | 1 | `/unattended-spec` | approved section 9 in `spec.md` | `spec.md` §9 |
 | 2 | `/make-nights <your sample data>` | `nights/` 1–4 + `autonomy_cases.csv` | `nights/`, `tools/make_nights.py`, `autonomy_cases.csv` |
-| 3 | Copy night 1 to `inbox/`, run `/wake-routine` (shadow mode) | digest, proposals, state, zero real actions | after P2 |
+| 3 | Copy night 1 to `inbox/`, run `/wake-routine` (shadow mode) | digest, proposals, state, zero real actions | `start_wake.ps1 -Night 1`; `tools/wake_input.py`, `watch_check.py`, `shop_once.py`; CLAUDE.md "Deal Watcher" |
 | 4 | Make it wake by itself (local scheduled task); run night 2 | duplicates skipped, kill switch works | after P3 |
 | 5 | Break it: nights 3, 4, 5 | autonomy cases scored | after P4 |
 | 6 | Promote or not, with numbers | `decision_record.md` | after P6 |
@@ -76,7 +77,7 @@ Each student runs the wake on **their own Claude login or their own API key** (c
   changes (`SIM-`), a flood and a missing night on purpose. They exist to test the agent's behaviour, not to model
   how a real shop sends data. Both paths will use the same CSV format and the same routine.
 
-### 2.2 There is no autonomy yet (P0, P1 and the UI preview)
+### 2.2 What is (not) autonomous: P0-P1 were files only; P2 wakes on demand, not yet on a schedule
 - **P0 and P1 only wrote files**: the spec, the watchlist, the test nights and the expected outcomes. No agent was
   added and nothing was scheduled.
 - **The Autopilot tab is a preview.** The scheduler arms and counts down in the server, but at 0:00 it only lists what
@@ -86,6 +87,13 @@ Each student runs the wake on **their own Claude login or their own API key** (c
   wake would find 3.
 - **Therefore no autonomy case can be scored yet.** Runs made in the preview (8 Dec 2026) predicted the right
   behaviour for nights 1, 3 (with and without the kill switch), 4 and 5, but they are predictions, not results.
+- *(Update after P2, 8 Dec 2026)* The tab now really launches the wake: at 0:00 it copies the night to `inbox/` and
+  starts `claude -p "/wake-routine"` (web off, no connectors, allow-list permissions, `dontAsk`). Memory is real, so
+  night 2 will find duplicates. What is still missing is the **trigger without you**: the in-app timer needs the console
+  open; the Windows scheduled task is P3.
+- Lessons from the first real wake, worth showing students: the first try loaded all the user's connectors (74 tools)
+  and hit the cost cap in 3 turns; and the allow-list denied a shell command that chained `cd && ...`, exactly as
+  intended. Permissions, not the prompt, stopped it.
 - **Autonomy starts in P2** (a real wake on demand) and **P3** (a real Windows scheduled task). Prices in Demo never
   move by themselves; price drops in the nights are `SIM-` rows and are always labelled *simulated*.
 

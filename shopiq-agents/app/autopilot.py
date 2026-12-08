@@ -1,23 +1,33 @@
 """ShopIQ 2.0 Autopilot tab - server side: dashboard data + scheduler simulator. Stdlib only.
 
-UI PREVIEW BUILD: the simulator arms, counts down in the server and, at 0:00, records exactly what WOULD happen
-(the night file that would arrive, the command that would start). It does not copy files or start Claude yet:
-the wake routine and its scripts are built in P2 (SHOPIQ_2_PLAN.md).
+P2: at 0:00 the simulator copies the night file to inbox/ (none for night 5), optionally sets control/PAUSE for the
+run, starts `claude -p "/wake-routine"` in this folder with locked-down permissions, and streams its steps live.
+Same launcher from a terminal or a Windows scheduled task:
+    python app/autopilot.py --once --night 1 --auth login [--pause]
+    python app/autopilot.py --reset            (clear state/ except the watchlist, output/ and inbox/)
 """
 import csv
 import datetime as dt
 import json
 import os
 import pathlib
+import shutil
+import subprocess
+import sys
 import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATE, OUTPUT, NIGHTS, CONTROL, INBOX = (ROOT / d for d in ("state", "output", "nights", "control", "inbox"))
 PAUSE = CONTROL / "PAUSE"
-LAUNCH_ENABLED = False                      # P2 switches this on once tools/watch_check.py + shop_once.py exist
+LAUNCH_ENABLED = True                       # P2: the wake really runs (shadow mode: proposals are files only)
+WAKE_BUDGET_USD = "1.00"                    # P2 measuring cap; spec 9.5 cost is set from the measured wakes
+WAKE_TIMEOUT_S = 900
+ALLOWED = ["Read", "Glob", "Grep", "Edit(output/**)", "Write(output/**)", "Edit(state/last_run.json)",
+           "Write(state/last_run.json)", "Bash(python tools/wake_input.py:*)", "Bash(python tools/watch_check.py:*)",
+           "Bash(python tools/shop_once.py:*)"]
 ANOMALY_LIMIT, MAX_PROPOSALS, MAX_FULL = 20, 10, 3          # spec.md 9.5
-WAKE_CMD = 'claude -p "/wake-routine" --output-format stream-json --verbose'
+WAKE_CMD = 'claude -p "/wake-routine" --output-format stream-json --verbose --permission-mode dontAsk (allow-list only)'
 
 EXPECT = {   # one line per night, from nights/NIGHTS.md (expected behaviour per spec section 9)
     1: "Ordinary: 5 watch proposals, 1 new-fit deal (W-58922f) after one full search, 2 searches need you.",
@@ -137,12 +147,136 @@ def _fire(token):
         _emit(kind, text)
         time.sleep(0.6)
     if LAUNCH_ENABLED:
-        _emit("stop", "launch not implemented in this build")
+        try:
+            launch(a["night"], a["pause"], a["auth"], _emit)
+        except Exception as e:  # never kill the server thread
+            _emit("stop", f"launcher error: {e}")
     else:
         _emit("preview", "PREVIEW BUILD: nothing was copied and Claude was not started. In P2 this is where the feed lands "
                          "in inbox/ and `" + WAKE_CMD + "` runs; its steps stream here live.")
     with _lock:
         SIM["state"], SIM["armed"] = "done", None
+
+
+def wake_cmd(cli):
+    return [cli, "-p", "/wake-routine", "--output-format", "stream-json", "--verbose", "--model", "sonnet",
+            "--max-budget-usd", WAKE_BUDGET_USD, "--tools", "Read,Write,Edit,Glob,Grep,Bash,Skill",
+            "--allowedTools", ",".join(ALLOWED + ["Skill"]), "--disallowedTools", "WebFetch,WebSearch",
+            "--permission-mode", "dontAsk", "--setting-sources", "project", "--no-session-persistence",
+            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',     # no connectors: fewer tools, smaller context
+            "--max-turns", "80"]
+
+
+def _short(v, n=160):
+    s = " ".join(str(v).split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def _tool_text(item):
+    i = item.get("input") or {}
+    arg = i.get("command") or i.get("file_path") or i.get("pattern") or i.get("skill") or ""
+    return f"{item.get('name')}: {_short(arg, 200)}"
+
+
+def launch(night, pause, auth, emit):
+    """The real wake: feed -> (kill switch) -> claude -p /wake-routine, streamed. Returns the result dict."""
+    import engines   # app/engines.py: CLI discovery and the login-only environment
+    cli = engines.find_claude_cli()
+    if not cli:
+        emit("stop", "Claude Code CLI not found (install it or set TRAVEL_CLAUDE_CLI).")
+        return {"error": "no cli"}
+    env = engines._clean_env() if auth == "login" else dict(os.environ)
+    if auth == "api" and not env.get("ANTHROPIC_API_KEY"):
+        emit("stop", "API key mode chosen but ANTHROPIC_API_KEY is not set (.env).")
+        return {"error": "no key"}
+    env["PYTHONIOENCODING"] = "utf-8"
+    INBOX.mkdir(exist_ok=True)
+    src = NIGHTS / f"night_{night}.csv"
+    if night != 5 and src.exists():
+        shutil.copy2(src, INBOX / src.name)
+        (INBOX / src.name).touch()
+        emit("ok", f"Feed delivered: nights/{src.name} -> inbox/{src.name}")
+    else:
+        emit("alert", "No feed delivered tonight (night 5 is missing on purpose).")
+    made_pause = False
+    if pause and not PAUSE.exists():
+        CONTROL.mkdir(exist_ok=True)
+        PAUSE.write_text(f"kill switch test for one run, {_now()}\n", encoding="utf-8")
+        made_pause = True
+        emit("alert", "control/PAUSE set for this run (kill switch test).")
+    emit("start", f"Starting the wake routine: claude -p /wake-routine ({'Claude login' if auth == 'login' else 'API key, billed'}, "
+                  f"cap ${WAKE_BUDGET_USD}, web off, no MCP, allow-list only).")
+    started, result = _now(), {}
+    try:
+        proc = subprocess.Popen(wake_cmd(cli), cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace")
+        killer = threading.Timer(WAKE_TIMEOUT_S, proc.kill)
+        killer.daemon = True
+        killer.start()
+        for line in proc.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            typ = m.get("type")
+            if typ == "system" and m.get("subtype") == "init":
+                emit("ok", f"Claude session up: model {m.get('model')}, {len(m.get('tools') or [])} tools.")
+            elif typ == "assistant":
+                for it in (m.get("message") or {}).get("content") or []:
+                    if it.get("type") == "text" and it.get("text", "").strip():
+                        emit("say", _short(it["text"], 400))
+                    elif it.get("type") == "tool_use":
+                        emit("tool", _tool_text(it))
+            elif typ == "user":
+                for it in (m.get("message") or {}).get("content") or []:
+                    if isinstance(it, dict) and it.get("type") == "tool_result":
+                        c = it.get("content")
+                        if isinstance(c, list):
+                            c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+                        bad = it.get("is_error")
+                        kind = "denied" if bad and "permission" in str(c).lower() else ("error" if bad else "result")
+                        emit(kind, _short(c or "", 220))
+            elif typ == "result":
+                result = m
+        proc.wait()
+        killer.cancel()
+        err = (proc.stderr.read() or "").strip()
+        if proc.returncode and not result:
+            emit("stop", f"claude exited {proc.returncode}: {_short(err, 300)}")
+    finally:
+        if made_pause and PAUSE.exists():
+            PAUSE.unlink()
+            emit("ok", "control/PAUSE removed again (it was set only for this run).")
+    cost = result.get("total_cost_usd")
+    emit("done" if not result.get("is_error") else "stop",
+         f"Wake finished: {result.get('subtype', 'no result')}, {result.get('num_turns', '?')} turns, "
+         f"{(result.get('duration_ms') or 0) / 1000:.0f} s, cost ${cost if cost is not None else '?'}"
+         + (" (login: counted against the plan quota, not billed)" if auth == "login" else " (billed to the API key)"))
+    OUTPUT.mkdir(exist_ok=True)
+    f = OUTPUT / "wake_costs.csv"
+    new = not f.exists()
+    with open(f, "a", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        if new:
+            w.writerow(["started", "night", "auth", "pause_test", "subtype", "turns", "duration_s", "cost_usd"])
+        w.writerow([started, night, auth, bool(pause), result.get("subtype"), result.get("num_turns"),
+                    round((result.get("duration_ms") or 0) / 1000), cost])
+    return result
+
+
+def reset_demo():
+    """Back to 'nothing ran yet': state/ except watchlist.json, output/ files, inbox/ CSVs, PAUSE."""
+    gone = []
+    for d, keep in ((STATE, {"watchlist.json", ".gitkeep"}), (INBOX, {".gitkeep"}), (OUTPUT, {".gitkeep"}),
+                    (OUTPUT / "drafts", {".gitkeep"}), (CONTROL, {".gitkeep"})):
+        if d.exists():
+            for p in d.iterdir():
+                if p.is_file() and p.name not in keep:
+                    p.unlink()
+                    gone.append(f"{d.name}/{p.name}")
+    with _lock:
+        SIM["events"], SIM["state"] = [], "idle"
+    return {"removed": gone}
 
 
 def arm(night, seconds, pause, auth):
@@ -226,5 +360,19 @@ def overview():
         "pause": PAUSE.exists(),
         "limits": {"anomaly": ANOMALY_LIMIT, "max_proposals": MAX_PROPOSALS, "max_full_searches": MAX_FULL},
         "sim": status(),
+        "costs": _csv(OUTPUT / "wake_costs.csv"),
         "api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
     }
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    sys.path.insert(0, str(ROOT / "app"))
+    if "--reset" in args:
+        print(json.dumps(reset_demo(), indent=2))
+    elif "--once" in args:
+        n = int(args[args.index("--night") + 1]) if "--night" in args else 1
+        au = args[args.index("--auth") + 1] if "--auth" in args else "login"
+        launch(n, "--pause" in args, au, lambda k, s: print(f"{_now()[11:]} {k:6} {s}", flush=True))
+    else:
+        print(__doc__)

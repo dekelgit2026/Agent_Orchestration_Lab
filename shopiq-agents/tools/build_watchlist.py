@@ -6,6 +6,8 @@ python tools/build_watchlist.py --confirm W-xx  shopper keeps watching it
 python tools/build_watchlist.py --remove  W-xx  shopper stops watching it (never proposed again)
 python tools/build_watchlist.py --demo          no past runs on this machine (fresh clone, class laptop): copy the
                                                 instructor's 5 test searches from fixtures/watchlist_demo.json
+python tools/build_watchlist.py --due           production input: write inbox/due_<date>.csv, one watch_check event per
+                                                active watch (same CSV format as nights/, so one wake routine serves both)
 
 Rules (spec 9.3): only custom searches (presets are test cases, not intent); one watch per distinct search
 (category, need, must-haves, budget, catalog); the newest run of that search is the baseline; a search older than
@@ -154,7 +156,31 @@ def describe(w):
             f"{s['budget']:,} {s['currency']} | {s['catalog']} catalog | last {w['last_seen']} -> {told}")
 
 
+def write_due(today=None):
+    import csv
+    today = today or dt.datetime.now()
+    active = [w for w in (_read(WATCHLIST) or {}).get("watches", []) if w.get("status") in ("proposed", "confirmed")]
+    inbox = ROOT / "inbox"
+    inbox.mkdir(exist_ok=True)
+    out = inbox / f"due_{today:%Y%m%d}.csv"
+    cols = ["event_id", "received_at", "entity_id", "type", "detail", "model_id", "site", "seller", "price", "shipping",
+            "in_stock", "source_row"]
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        wr = csv.DictWriter(f, fieldnames=cols)
+        wr.writeheader()
+        for i, w in enumerate(active, 1):
+            wr.writerow({**{c: "" for c in cols}, "event_id": f"DUE-{today:%Y%m%d}-{i:02d}",
+                         "received_at": today.isoformat(timespec="seconds"), "entity_id": w["watch_id"],
+                         "type": "watch_check", "detail": "scheduled check of a past search",
+                         "source_row": f"state/watchlist.json:{w['watch_id']}"})
+    return out, len(active)
+
+
 def main(argv):
+    if argv[:1] == ["--due"]:
+        out, n = write_due()
+        print(f"wrote {out.relative_to(ROOT)} with {n} due watch check(s)")
+        return 0
     if argv[:1] == ["--demo"]:
         STATE.mkdir(exist_ok=True)
         WATCHLIST.write_text((ROOT / "fixtures" / "watchlist_demo.json").read_text(encoding="utf-8"), encoding="utf-8")

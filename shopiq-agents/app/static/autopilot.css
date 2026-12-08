@@ -73,3 +73,6 @@
 .case em{grid-row:1/3;grid-column:3;font-style:normal;font-size:10.5px;color:var(--muted)}
 .case.pass{border-color:rgba(74,222,128,.4)} .case.pass em{color:var(--ok)}
 .case.fail{border-color:rgba(248,113,113,.5)} .case.fail em{color:var(--bad)}
+.aplive .ev.say .k{color:var(--text)} .aplive .ev.tool .k{color:var(--run)} .aplive .ev.result .k{color:var(--dim)}
+.aplive .ev.result span:last-child{color:var(--muted);font-family:var(--mono,monospace);font-size:11.5px}
+.aplive .ev.denied .k,.aplive .ev.error .k{color:var(--bad)} .aplive .ev.done{background:rgba(52,211,153,.07)} .aplive .ev.done .k{color:var(--ok)}
