@@ -1,0 +1,28 @@
+name: nightly-run
+# Free "scheduler": GitHub calls your URL. Needs repo secrets DESK_URL and RUN_TOKEN
+# (Settings > Secrets and variables > Actions). Times are UTC.
+#
+# WHO CAN READ THE RESULT: the run step prints the start of the answer to this log. In a PUBLIC
+# repo anyone can read it. Fine for the lab's made-up data. With real data: use a private repo,
+# or delete `cat out.json | head -c 400` below.
+# PUBLIC repos: GitHub switches a schedule off after 60 days without repository activity.
+# Re-enable: Actions tab > nightly-run > Enable workflow.
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+jobs:
+  call-desk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: wake and run (free hosts sleep; allow up to 90s)
+        env:
+          DESK_URL: ${{ secrets.DESK_URL }}
+          RUN_TOKEN: ${{ secrets.RUN_TOKEN }}
+        run: |
+          test -n "$DESK_URL" || { echo "DESK_URL secret missing"; exit 1; }
+          curl -sS --max-time 90 "$DESK_URL/healthz" > /dev/null || true
+          code=$(curl -sS --max-time 90 -o out.json -w "%{http_code}" -X POST \
+            -H "X-Run-Token: $RUN_TOKEN" -H "Content-Type: application/json" -d '{}' "$DESK_URL/run")
+          echo "HTTP $code"; cat out.json | head -c 400
+          test "$code" = "200"

@@ -1,0 +1,28 @@
+# Render Blueprint: "New > Blueprint" in the Render dashboard, pick your repo.
+services:
+  - type: web
+    name: shopiq-desk            # becomes https://shopiq-desk.onrender.com (pick a unique name)
+    runtime: python
+    plan: free
+    rootDir: service
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: prod
+      - key: SHADOW
+        value: "1"
+      - key: MAX_RUNS_PER_MINUTE
+        value: "5"
+      - key: MAX_RUNS_PER_DAY
+        value: "20"
+      - key: MAX_TOKENS_PER_DAY
+        value: "200000"
+      - key: SERVICE_NAME
+        value: shopiq-desk
+      - key: RUN_TOKEN        # you type this value in the Render dashboard
+        sync: false
+      - key: ANTHROPIC_API_KEY  # optional; without it the desk runs in mock mode
+        sync: false

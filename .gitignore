@@ -17,3 +17,7 @@ __pycache__/
 # Build outputs (rebuild with make_class_bundle.py / make_review_pack.py)
 dist/
 travel-agents-v2.zip
+.env.*
+!.env.example
+.mcp.json
+.pytest_cache/
