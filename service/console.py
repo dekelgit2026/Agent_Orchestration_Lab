@@ -6,8 +6,12 @@
 Who may sign in: DASH_EMAIL + DASH_PASSWORD, typed into Render's Environment page. Never in the code or in git.
 Not set -> nobody can sign in. This sign-in does not open /run: n8n still needs RUN_TOKEN.
 
-Online, only what works without a laptop is switched on: the Demo engine and the Mock scheduler. The Claude login and
-the Claude API engine stay off (no model cost). "Run the Deal Watcher now" is the same run n8n starts.
+Online, only what works without a laptop is switched on: the Demo engine, the Mock scheduler and, when ANTHROPIC_API_KEY
+is set in Render, the Claude API engine. The Claude login stays off. "Run the Deal Watcher now" is the same run n8n starts.
+
+Money (Claude API only): COST_PER_RUN_TARGET (nothing optional starts above it), COST_PER_RUN_MAX and COST_PER_DAY (hard:
+each model call reserves its worst case first). Days are UTC. The app's memory is erased when it sleeps, so the day's total
+is also kept in a signed cookie in the owner's browser and read back after a restart.
 """
 import hashlib
 import hmac
@@ -26,11 +30,7 @@ STATIC = desk.SHOPIQ / "app" / "static"
 ONLINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "online")
 COOKIE, HOURS = "shopiq_session", 12
 MAX_FAILED = 10                      # wrong passwords per minute, everyone together
-ENGINES = {
-    "demo": {"available": True, "note": "Scripted agents on made-up shop data. Free."},
-    "claude-code": {"available": False, "note": "Only on your computer: it uses your Claude login."},
-    "api": {"available": False, "note": "Not connected online yet."},
-}
+SPEND_COOKIE = "shopiq_spend"
 
 
 def _shopiq_server():
@@ -50,6 +50,7 @@ def _shopiq_server():
 
 local = _shopiq_server()
 autopilot, orchestrator = local.autopilot, local.orchestrator
+engines = orchestrator.engines
 _mock_launch = autopilot.mock_launch
 
 
@@ -71,12 +72,40 @@ def _sign(expires):
     return "%d.%s" % (expires, hmac.new(key, b"dashboard:%d" % expires, hashlib.sha256).hexdigest())
 
 
+def _dollars(name, default):
+    try:
+        v = float(os.environ.get(name, default))
+        return v if 0 <= v < 1000 else default
+    except ValueError:
+        return default
+
+
+def money():
+    return {"target": _dollars("COST_PER_RUN_TARGET", 0.08), "max": _dollars("COST_PER_RUN_MAX", 0.18),
+            "day": _dollars("COST_PER_DAY", 0.70)}
+
+
+def _engines():
+    m, key = money(), bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+    note = ("Real Claude agents, paid with your API key. Target $%.2f a search, never more than $%.2f. Daily limit $%.2f."
+            % (m["target"], m["max"], m["day"])) if key else "Add ANTHROPIC_API_KEY on Render's Environment page to switch this on."
+    return {"demo": {"available": True, "note": "Scripted agents on made-up shop data. Free."},
+            "claude-code": {"available": False, "note": "Only on your computer: it uses your Claude login."},
+            "api": {"available": key, "note": note}}
+
+
+def _spend_note(day, units):
+    """The day's total as a signed text: '2026-12-16.1234.<signature>' = $0.1234."""
+    key = hashlib.sha256(("spend\0" + os.environ.get("RUN_TOKEN", "")).encode()).digest()
+    return "%s.%d.%s" % (day, units, hmac.new(key, b"%s.%d" % (day.encode(), units), hashlib.sha256).hexdigest())
+
+
 def _same(a, b):
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
 def _request_for_run(body):
-    """Only known fields, short texts, the Demo engine. The browser cannot choose anything else."""
+    """Only known fields, short texts, the Demo or Claude API engine, and our own $ limits. Nothing else can be chosen."""
     need = body.get("need") if isinstance(body.get("need"), dict) else {}
     faults = body.get("faults") if isinstance(body.get("faults"), dict) else {}
     down = faults.get("down") if isinstance(faults.get("down"), list) else []
@@ -86,7 +115,9 @@ def _request_for_run(body):
     except (TypeError, ValueError):
         budget = 0.0
     budget = budget if budget == budget else 0.0
-    return {"engine": "demo", "architecture": "solo" if body.get("architecture") == "solo" else "multi",
+    m, api = money(), body.get("engine") == "api"
+    return {"engine": "api" if api else "demo", **({"limits": {"cost_usd": m["max"], "cost_target_usd": m["target"]}} if api else {}),
+            "architecture": "solo" if body.get("architecture") == "solo" else "multi",
             "preset": text(body, "preset", 10) or "custom",
             "need": {"category": text(need, "category", 40), "query": text(need, "query", 300),
                      "must_haves_text": text(need, "must_haves_text", 300), "brands": text(need, "brands", 100),
@@ -101,6 +132,18 @@ def blueprint(control):
     """control: the app's own limits and pause switch (see make_app in server.py)."""
     bp = Blueprint("console", __name__)
     failed = []
+    day = engines.DAY = engines.Wallet(money()["day"], daily=True)
+    orchestrator.COST_ESTIMATE["api"] = "about $0.03-0.14 (stops at $%.2f)" % money()["max"]
+
+    def remember_spend():
+        """After a restart the app has forgotten today's total: take it back from the owner's browser."""
+        raw = request.cookies.get(SPEND_COOKIE, "")
+        d, _, rest = raw.partition(".")
+        n = rest.split(".")[0]
+        if d == day.today() and n.isascii() and n.isdigit() and len(n) < 9 and _same(raw, _spend_note(d, int(n))):
+            with day.lock:
+                day.left()
+                day.spent = max(day.spent, int(n) / 1e4)
 
     def signed_in():
         email, password = _account()
@@ -112,7 +155,10 @@ def blueprint(control):
 
     @bp.before_request
     def guard():
-        if request.endpoint in ("console.login", "console.login_post") or signed_in():
+        if request.endpoint in ("console.login", "console.login_post"):
+            return None
+        if signed_in():
+            remember_spend()
             return None
         if request.path.startswith("/api/"):
             return jsonify(error="signed out"), 401
@@ -124,6 +170,13 @@ def blueprint(control):
         r.headers["X-Frame-Options"] = "DENY"
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Referrer-Policy"] = "same-origin"
+        if signed_in():
+            day.left()                                 # starts a new day at zero
+            units = int(day.spent * 1e4 + 0.9999)
+            r.headers["X-Spent-Today"] = "%.2f of %.2f" % (units / 1e4, day.cap)
+            if units:
+                r.set_cookie(SPEND_COOKIE, _spend_note(day.today(), units), max_age=172800, httponly=True, samesite="Strict",
+                             secure=os.environ.get("APP_ENV") == "prod")
         return r
 
     def page(message="", code=200):
@@ -180,7 +233,7 @@ def blueprint(control):
     @bp.get("/api/status")
     def status():
         desk.ready()
-        return jsonify(engines=ENGINES, presets=local.PRESETS, real_catalog=local.db.real_info())
+        return jsonify(engines=_engines(), presets=local.PRESETS, real_catalog=local.db.real_info())
 
     @bp.get("/api/db")
     def db_summary():
@@ -207,11 +260,16 @@ def blueprint(control):
 
     @bp.post("/api/runs")
     def start_run():
+        req = _request_for_run(request.get_json(silent=True) or {})
+        if req["engine"] == "api":
+            if not _engines()["api"]["available"]:
+                return jsonify(error="The Claude API is not switched on: add ANTHROPIC_API_KEY in Render."), 400
+            if day.left() < 0.03:
+                return jsonify(error="Today's Claude limit ($%.2f) is used up. Demo searches still work." % day.cap), 429
         refused = control.take("dashboard")
         if refused:
             return jsonify(error=refused[0]), refused[1]
         desk.ready()
-        req = _request_for_run(request.get_json(silent=True) or {})
         run = orchestrator.start(req)
         if req["preset"] == "custom" and req["architecture"] == "multi":
             threading.Thread(target=_watch_when_done, args=(run,), daemon=True).start()

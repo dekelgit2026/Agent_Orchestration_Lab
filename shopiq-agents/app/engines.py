@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from datetime import datetime, timezone
 
 import agents
 import tools
@@ -32,21 +34,78 @@ CLI_MODEL = os.environ.get("TRAVEL_CLI_MODEL", "sonnet")
 PRICE = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50)}   # $/MTok in, out
 CACHE_READ = {"claude-sonnet-5-5": 0.10, "claude-opus-5-5": 0.20, "claude-haiku-5-5": 0.01}   # $/MTok
 CACHE_WRITE_MULT = 1.25                                                                     # 5-minute cache writes
+HAIKU_LONG, HAIKU_LONG_MULT = 100_000, 5      # Haiku 5.5: a prompt over 100k tokens costs 5x
+
+
+def call_cost(model, tin, tout, cread=0, cwrite=0, searches=0):
+    """$ of one model call. An unknown model is an error: without a price no cap can hold."""
+    p_in, p_out = PRICE[model]
+    usd = (tin * p_in + cwrite * p_in * CACHE_WRITE_MULT + cread * CACHE_READ[model] + tout * p_out) / 1e6
+    if "haiku" in model and tin + cread + cwrite > HAIKU_LONG:
+        usd *= HAIKU_LONG_MULT
+    return usd + searches * WEB_SEARCH_USD
+
+
+class Wallet:
+    """A $ limit that holds BEFORE the money is spent: each model call first reserves its worst case, then pays the real
+    cost. Agents that run at the same time share it. `parent` is a second limit (the day) that must also agree."""
+
+    def __init__(self, cap, parent=None, daily=False):
+        self.cap, self.parent, self.daily = cap, parent, daily
+        self.spent = self.held = 0.0
+        self.day = self.today()
+        self.lock = threading.RLock()
+
+    @staticmethod
+    def today():
+        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    def left(self):
+        with self.lock:
+            if self.daily and self.day != self.today():
+                self.day, self.spent = self.today(), 0.0
+            own = self.cap - self.spent - self.held
+        return min(own, self.parent.left()) if self.parent else own
+
+    def hold(self, usd):
+        with self.lock:
+            if usd > self.left() or (self.parent and not self.parent.hold(usd)):
+                return False
+            self.held += usd
+            return True
+
+    def hold_call(self, fixed, p_out, want, least):
+        """Reserve `fixed` $ plus as many output tokens as fit (least..want). Returns (held $, max_tokens) or None."""
+        with self.lock:
+            n = min(want, int((self.left() - fixed) / p_out * 1e6))
+            usd = fixed + n * p_out / 1e6
+            return (usd, n) if n >= least and self.hold(usd) else None
+
+    def settle(self, held, real):
+        with self.lock:
+            self.held = max(0.0, self.held - held)
+            self.spent += real
+        if self.parent:
+            self.parent.settle(held, real)
+
+
+DAY = None      # the live address sets a daily Wallet here; None on a laptop
 
 
 class Ctx:
     """Per agent-call context: enforces the tool-call limit in code and traces every call."""
 
-    def __init__(self, agent, faults, limit, emit, web_open=False, web_budget=None, cost_left=None):
+    def __init__(self, agent, faults, limit, emit, web_open=False, web_budget=None, cost_left=None, wallet=None):
         self.agent, self.faults, self.limit, self.emit = agent, faults or {}, limit, emit
         self.web_open = web_open                  # research mode: the orchestrator opened the web for a stated reason
         self.web_budget = web_budget if web_budget is not None else {"search": 3, "fetch": 3}   # shared by the whole RUN
-        self.cost_left = cost_left                # $ left in the run's cost cap (None = no cap)
+        self.wallet = wallet or Wallet(cost_left if cost_left is not None else 1e9)    # the run's cost cap
         self.calls = 0
         self.errors = 0
         self.repeats = 0
         self.limit_hit = False
         self.turn_cap_hit = False
+        self.cost_stop = False
         self._seen = {}
         self._conn = {}            # connector tool -> {"ok": n, "fail": n}
         self.fallback_used = False
@@ -183,25 +242,50 @@ _fallback_ok = True
 def run_api(agent, mission, ctx):
     global _fallback_ok
     import anthropic
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(timeout=120, max_retries=1)
     t0 = time.time()
     msgs = [{"role": "user", "content": agents.user_prompt(mission)}]
     tin = tout = cread = cwrite = 0
+    usd = 0.0
     final_text = ""
     model = MODELS.get(agent, API_MODEL)
     haiku = "haiku" in model
     web_on = ctx.web_allowed() and ctx.web_open
-    p_in, p_out = PRICE.get(model, (0, 0))
+    p_in, p_out = PRICE[model]
     searches = 0
 
-    def spent():
-        return (tin / 1e6 * p_in + cwrite / 1e6 * p_in * CACHE_WRITE_MULT + cread / 1e6 * CACHE_READ.get(model, p_in)
-                + tout / 1e6 * p_out + searches * WEB_SEARCH_USD)
+    def ask(create, web, **kw):
+        """One model call, paid from the run's wallet. None = its worst case does not fit in what is left."""
+        nonlocal tin, tout, cread, cwrite, searches, usd
+        size = len(json.dumps([kw["system"], kw["messages"], kw.get("tools")], default=str, ensure_ascii=False).encode("utf-8"))
+        n_in = size / 2 + 500                                  # bytes/2: more tokens than any normal text really has
+        fixed = call_cost(model, 0, 0, cwrite=n_in)
+        if web:                                                # server-side web turns also read whole pages
+            fixed += ctx.web_budget.get("search", 0) * WEB_SEARCH_USD + 200_000 * p_in / 1e6
+        got = ctx.wallet.hold_call(fixed, p_out, kw["max_tokens"], 1500)
+        if not got:
+            ctx.limit_hit = ctx.cost_stop = True
+            ctx.emit("limit.cost", detail=f"cost limit: ${max(0, ctx.wallet.left()):.3f} left, not enough for the next "
+                                          f"{agent} call - stopped before spending it")
+            return None
+        held, kw["max_tokens"] = got
+        real = held                                            # no clear answer (timeout): count the worst case
+        try:
+            resp = create(**kw)
+            u = resp.usage
+            cr, cw = getattr(u, "cache_read_input_tokens", 0) or 0, getattr(u, "cache_creation_input_tokens", 0) or 0
+            ns = getattr(getattr(u, "server_tool_use", None), "web_search_requests", 0) or 0
+            real = call_cost(model, u.input_tokens, u.output_tokens, cr, cw, ns)
+            tin, tout, cread, cwrite, searches = tin + u.input_tokens, tout + u.output_tokens, cread + cr, cwrite + cw, searches + ns
+            return resp
+        except anthropic.APIStatusError:
+            real = 0.0                                         # refused by the API: not billed
+            raise
+        finally:
+            usd += real
+            ctx.wallet.settle(held, real)
+
     for _turn in range(ctx.limit + 4):
-        if ctx.cost_left is not None and spent() >= ctx.cost_left:
-            ctx.limit_hit = True
-            ctx.emit("limit.cost", detail=f"run cost cap reached inside {agent} (${spent():.3f}) - stopped")
-            break
         web_defs = tools.anthropic_web_tools(agent, ctx.web_budget.get("search", 0), ctx.web_budget.get("fetch", 0), model) if web_on else []
         # research mode: the connectors were already used by this run, so the call gets the web tools only
         tool_defs = web_defs if ctx.web_open else tools.anthropic_tool_defs(agent) + web_defs
@@ -220,11 +304,15 @@ def run_api(agent, mission, ctx):
         # pay the cache-write premium, so it is not cached
         cache = {"cache_control": {"type": "ephemeral"}} if tool_defs else {}
         try:
-            if _fallback_ok and not haiku:  # server-side refusal fallback (beta; not offered for Haiku)
-                resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
-                                                   extra_body={"fallbacks": "default", **cache}, **kw)
+            # server-side refusal fallback (beta; not offered for Haiku). Off when a daily limit is set: it may switch to a
+            # more expensive model in the middle of a call.
+            if _fallback_ok and not haiku and DAY is None:
+                resp = ask(client.beta.messages.create, bool(web_defs), betas=["server-side-fallback-2026-07-01"],
+                           extra_body={"fallbacks": "default", **cache}, **kw)
             else:
-                resp = client.messages.create(extra_body=cache, **kw)
+                resp = ask(client.messages.create, bool(web_defs), extra_body=cache, **kw)
+            if resp is None:
+                break
         except anthropic.BadRequestError as e:
             if _fallback_ok and "fallback" in str(e).lower():
                 _fallback_ok = False
@@ -242,12 +330,8 @@ def run_api(agent, mission, ctx):
                     ctx.emit("source.blocked", detail=f"{', '.join(blocked)} blocks Anthropic's crawler - removed from the web allowlist, retrying")
                     continue
             raise
-        tin += resp.usage.input_tokens
-        tout += resp.usage.output_tokens
         cr = getattr(resp.usage, "cache_read_input_tokens", 0) or 0
         cw = getattr(resp.usage, "cache_creation_input_tokens", 0) or 0
-        cread += cr
-        cwrite += cw
         uses = [b for b in resp.content if b.type == "tool_use"]
         ctx.emit("model.turn", turn=_turn + 1, stop_reason=resp.stop_reason, input_tokens=resp.usage.input_tokens,
                  output_tokens=resp.usage.output_tokens, cache_read=cr, cache_write=cw, tool_uses=[u.name for u in uses], model=getattr(resp, "model", model))
@@ -256,7 +340,7 @@ def run_api(agent, mission, ctx):
             ctx.emit("model.refusal", detail=str(getattr(resp, "stop_details", "") or "refusal"))
             break
         msgs.append({"role": "assistant", "content": resp.content})
-        searches += _record_server_tools(resp.content, ctx)
+        _record_server_tools(resp.content, ctx)
         texts = [b.text for b in resp.content if b.type == "text"]
         if texts:
             final_text = "\n".join(texts)
@@ -289,19 +373,15 @@ def run_api(agent, mission, ctx):
         ctx.turn_cap_hit = True
         ctx.emit("loop.max_turns", detail=f"agent still calling tools after {ctx.limit + 4} model turns - stopped by the runtime")
     res = agents.extract_json(final_text)
-    if res is None and final_text and not ctx.turn_cap_hit and (ctx.cost_left is None or spent() < ctx.cost_left):
+    if res is None and final_text and not ctx.turn_cap_hit and not ctx.limit_hit:
         # one repair turn: small models sometimes break brackets in a long contract JSON. Same tools list (cache/thinking stay valid).
         msgs.append({"role": "user", "content": f"Your final JSON is not valid JSON ({agents.json_error(final_text)}). Reply with ONLY "
                                                 "the corrected JSON object in one ```json block - same content, fix brackets and quotes. "
                                                 "Do not call tools."})
         kw["messages"] = msgs
         try:
-            resp = client.messages.create(extra_body={"cache_control": {"type": "ephemeral"}}, **kw)
-            tin += resp.usage.input_tokens
-            tout += resp.usage.output_tokens
-            cread += getattr(resp.usage, "cache_read_input_tokens", 0) or 0
-            cwrite += getattr(resp.usage, "cache_creation_input_tokens", 0) or 0
-            res = agents.extract_json("\n".join(b.text for b in resp.content if b.type == "text"))
+            resp = ask(client.messages.create, False, extra_body={"cache_control": {"type": "ephemeral"}}, **kw)
+            res = agents.extract_json("\n".join(b.text for b in resp.content if b.type == "text")) if resp else None
             ctx.emit("output.repair", ok=res is not None, detail="contract JSON repaired with one retry" if res else "repair failed")
             if res is not None:
                 res.setdefault("unknowns", []).append("runtime: contract JSON was invalid and was repaired with one retry")
@@ -311,7 +391,7 @@ def run_api(agent, mission, ctx):
                   "unknowns": [], "raw_text": final_text[-1500:]}
     return res, {"engine": "api", "model": model, "tool_calls": ctx.calls, "seconds": round(time.time() - t0, 2),
                  "input_tokens": tin + cread + cwrite, "output_tokens": tout, "cache_read_tokens": cread, "cache_write_tokens": cwrite,
-                 "web_searches": searches, "cost_usd": round(spent(), 4),
+                 "web_searches": searches, "cost_usd": round(usd, 4),
                  "cost_without_cache_usd": round((tin + cread + cwrite) / 1e6 * p_in + tout / 1e6 * p_out + searches * WEB_SEARCH_USD, 4)}
 
 

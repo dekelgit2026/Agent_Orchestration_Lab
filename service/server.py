@@ -90,10 +90,20 @@ def make_app(model_client=None, now=time.time):
         import anthropic  # imported late so tests and mock mode need no key
         client = anthropic.Anthropic(api_key=c["key"])
 
+        day, prices = console.engines.DAY, console.engines
         def live(system, user):
-            r = client.messages.create(
-                model=c["model"], max_tokens=300, system=system,
-                messages=[{"role": "user", "content": user}])
+            # worst case first: the day's $ limit covers this short note too
+            got = day.hold_call(prices.call_cost(c["model"], len((system + user).encode()), 0), prices.PRICE[c["model"]][1], 300, 50)
+            if not got:
+                raise RuntimeError("daily cost limit reached")
+            real = got[0]
+            try:
+                r = client.messages.create(
+                    model=c["model"], max_tokens=got[1], system=system,
+                    messages=[{"role": "user", "content": user}])
+                real = prices.call_cost(c["model"], r.usage.input_tokens, r.usage.output_tokens)
+            finally:
+                day.settle(got[0], real)
             text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
             return text, {"in": r.usage.input_tokens, "out": r.usage.output_tokens}
         return "live", live

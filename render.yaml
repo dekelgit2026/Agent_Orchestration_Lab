@@ -20,6 +20,12 @@ services:
         value: "20"
       - key: MAX_TOKENS_PER_DAY
         value: "200000"
+      - key: COST_PER_RUN_TARGET   # dollars; Claude API searches from the dashboard
+        value: "0.08"
+      - key: COST_PER_RUN_MAX
+        value: "0.18"
+      - key: COST_PER_DAY
+        value: "0.70"
       - key: SERVICE_NAME
         value: shopiq-desk
       - key: RUN_TOKEN        # you type this value in the Render dashboard

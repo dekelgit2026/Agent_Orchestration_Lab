@@ -32,7 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
 LIMITS = {"product-scout": 8, "deal-hunter": 14, "review-analyst": 8, "recommender": 2, "shop-solo": 30}   # per agent call
 # Run budget (V2, lean): checked before every agent call; the web budget is shared by the whole run.
-RUN_LIMITS = {"agent_calls": 8, "rounds": 2, "research_rounds": 2, "tool_calls": 40, "wall_s": 240, "cost_usd": 0.50,
+RUN_LIMITS = {"agent_calls": 8, "rounds": 2, "research_rounds": 2, "tool_calls": 40, "wall_s": 240, "cost_usd": 0.50, "cost_target_usd": None,
               "web_search": 3, "web_fetch": 3}
 MAX_SUBAGENT_CALLS, MAX_ROUNDS = RUN_LIMITS["agent_calls"], RUN_LIMITS["rounds"]
 COST_ESTIMATE = {"demo": "$0 (scripted, no model)", "api": "~$0.05-0.35 (cap $0.50)", "claude-code": "subscription (cap $0.50 API-equivalent)"}
@@ -58,6 +58,7 @@ class Run:
         self.subagent_calls = 0
         self.limits = dict(RUN_LIMITS, **(req.get("limits") or {}))
         self.web_budget = {"search": self.limits["web_search"], "fetch": self.limits["web_fetch"]}
+        self.wallet = engines.Wallet(self.limits["cost_usd"], parent=engines.DAY) if req.get("engine") == "api" else None
         self.research_rounds = 0
         self.coverage = None
         self.researched = set()
@@ -152,6 +153,15 @@ def _check_budget(run):
         raise BudgetStop(f"cost (${L['cost_usd']})")
 
 
+def _over_target(run, what):
+    """The cost target is softer than the cap: above it the run starts nothing optional and finishes with what it has."""
+    goal, cost = run.limits.get("cost_target_usd"), run.wallet.spent if run.wallet else run.metrics["cost_usd"]
+    if goal is None or cost < goal:
+        return False
+    run.emit("orchestrator", "limit.cost", detail=f"cost target ${goal:.2f} reached (${cost:.3f}): {what} skipped, finishing with what exists")
+    return True
+
+
 def _call_agent(run, agent, mission, stage, round_no=0, web_open=False):
     engine = run.req.get("engine", "demo")
     _check_budget(run)
@@ -181,7 +191,7 @@ def _call_agent(run, agent, mission, stage, round_no=0, web_open=False):
     faults = dict(run.req.get("faults") or {}, _engine=engine, _catalog=run.req.get("catalog") or "sample")     # tools use _engine to keep Demo-learned data apart
     tool_left = max(1, run.limits["tool_calls"] - run.metrics["tool_calls"])
     ctx = engines.Ctx(agent, faults, min(LIMITS[agent], tool_left), on_event, web_open=web_open, web_budget=run.web_budget,
-                      cost_left=round(run.limits["cost_usd"] - run.metrics["cost_usd"], 4))
+                      cost_left=round(run.limits["cost_usd"] - run.metrics["cost_usd"], 4), wallet=run.wallet)
     exc = None
     try:
         res, met = engines.run_agent(engine, agent, mission, ctx)
@@ -223,6 +233,10 @@ def _call_agent(run, agent, mission, stage, round_no=0, web_open=False):
         if met.get("cost_usd") is not None:
             m["cost_usd"] = round(m["cost_usd"] + met["cost_usd"], 4)
             m["cost_without_cache_usd"] = round(m["cost_without_cache_usd"] + (met.get("cost_without_cache_usd") or met["cost_usd"]), 4)
+        if ctx.cost_stop:
+            run.budget_hit = "cost limit"
+        if run.wallet:               # also counts a call that failed half way
+            m["cost_usd"] = round(run.wallet.spent, 4)
     run.emit(agent, "result", call_id=call_id, status=res.get("status"), options=len(res["options"]),
              stop_reason=res.get("stop_reason"), seconds=met.get("seconds"), healthy=diag["healthy"])
     return res
@@ -426,6 +440,8 @@ def research_step(run, triggers, sc, cands):
         return False
     if run.research_rounds >= run.limits["research_rounds"]:
         run.emit("orchestrator", "research.skip", target=",".join(t["target"] for t in triggers), detail="research rounds used up")
+        return False
+    if _over_target(run, "more research"):
         return False
     run.research_rounds += 1
     done, seen = False, set()
@@ -673,6 +689,8 @@ def _pipeline(run):
             break
         if run.rounds >= run.limits["rounds"]:
             run.emit("orchestrator", "limit.rounds", detail=f"max {run.limits['rounds']} re-delegation rounds")
+            break
+        if _over_target(run, "another try"):
             break
         run.rounds += 1
         run.last_mission["recommender"] = key

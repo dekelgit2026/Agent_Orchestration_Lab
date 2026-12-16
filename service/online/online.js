@@ -8,9 +8,11 @@
 
   const off = (sel, label, why) => { const b = document.querySelector(sel); if (b) { b.disabled = true; b.textContent = label; b.title = why; } };
   off('#engSeg [data-v="claude-code"]', "Claude Code (PC only)", "Only on your computer: it uses your Claude login.");
-  off('#engSeg [data-v="api"]', "Claude API (off)", "Not connected online yet.");
+  const spent = document.createElement("div");
+  spent.className = "engnote"; spent.id = "spentToday";
+  document.getElementById("engNote").after(spent);
   off('#apAuth [data-v="login"]', "Claude login (PC only)", "Only on your computer.");
-  off('#apAuth [data-v="api"]', "API key (off)", "Not connected online yet.");
+  off('#apAuth [data-v="api"]', "API key (off)", "The scheduler online plays a free mock night.");
 
   const now = document.createElement("button");
   now.className = "btn primary sm"; now.textContent = "Run the Deal Watcher now";
@@ -29,5 +31,11 @@
   };
 
   const real = window.fetch;        // signed out in the meantime -> back to the sign-in page
-  window.fetch = async (...a) => { const r = await real(...a); if (r.status === 401) location.assign("/login"); return r; };
+  window.fetch = async (...a) => { 
+    const r = await real(...a);
+    if (r.status === 401) location.assign("/login");
+    const s = r.headers.get("X-Spent-Today");
+    if (s) spent.textContent = "Claude spend today: $" + s.replace(" of ", " of $");
+    return r;
+  };
 })();
