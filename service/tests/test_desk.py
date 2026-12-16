@@ -21,6 +21,7 @@ def api(monkeypatch, tmp_path):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(desk.watcher, "STATE", tmp_path)
     monkeypatch.setattr(desk.build_watchlist, "STATE", tmp_path)
+    monkeypatch.setattr(desk, "OUTPUT", tmp_path / "output")
     monkeypatch.setattr(desk.build_watchlist, "WATCHLIST", tmp_path / "watchlist.json")
     sent = []
 
@@ -76,3 +77,11 @@ def test_hostile_detail_never_reaches_the_model_or_the_answer(api):
 def test_buy_request_is_blocked(api):
     r = api.run({"events": [{"event_id": "B-1", "type": "buy", "entity_id": "W-30c47b"}]}).json
     assert r["blocked"] == 1 and r["deals"] == []
+
+
+def test_failed_summary_line_does_not_lose_the_deal(api):
+    def broken(system, user):
+        raise RuntimeError("model down")
+    c = server.make_app(model_client=broken).test_client()
+    r = c.post("/run", headers=H, json={})
+    assert r.status_code == 200 and len(r.json["deals"]) == 1

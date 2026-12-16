@@ -1,6 +1,7 @@
 """Small web service around desk.run_once. Do not edit; edit desk.py.
 
 Endpoints
+  GET  /          ShopIQ's dashboard, behind a sign-in page (console.py)
   GET  /healthz   open, no secrets, used by Render's health check
   GET  /status    open, shows the last runs and the memory warning (no event text)
   POST /run       needs header X-Run-Token; rate limited; daily call + token caps
@@ -18,10 +19,12 @@ import collections
 import hmac
 import os
 import time
+import types
 from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request
 
+import console
 import desk
 from store import MemoryStore
 
@@ -52,7 +55,8 @@ class Ctx:
 
 
 def make_app(model_client=None, now=time.time):
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)      # console.py serves the dashboard's files, behind the sign-in
+    app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     store = MemoryStore()
     state = {
         "paused": False,
@@ -60,6 +64,7 @@ def make_app(model_client=None, now=time.time):
         "minute": collections.deque(),             # timestamps for rate limit
         "day": None, "day_runs": 0, "day_tokens": 0,
         "refused": 0,
+        "dash_minute": collections.deque(), "dash_runs": 0,   # the dashboard has its own count: it cannot use up n8n's runs
     }
 
     def cfg():
@@ -139,26 +144,40 @@ def make_app(model_client=None, now=time.time):
         if not authed(c):
             state["refused"] += 1
             return jsonify(error="unauthorized"), 401
+        out, code = execute(request.get_json(silent=True) or {}, "run")
+        return jsonify(out), code
+
+    def take(who):
+        """Count one run against the limits. None = go ahead, else (reason, HTTP code)."""
+        c = cfg()
         if state["paused"]:
-            return jsonify(error="paused"), 423
+            return "paused", 423
+        minute, runs = ("dash_minute", "dash_runs") if who == "dashboard" else ("minute", "day_runs")
         t = now()
-        while state["minute"] and t - state["minute"][0] > 60:
-            state["minute"].popleft()
-        if len(state["minute"]) >= c["per_min"]:
+        while state[minute] and t - state[minute][0] > 60:
+            state[minute].popleft()
+        if len(state[minute]) >= c["per_min"]:
             state["refused"] += 1
-            return jsonify(error="rate limit: too many runs this minute"), 429
+            return "rate limit: too many runs this minute", 429
         d = today()
         if state["day"] != d:
-            state["day"], state["day_runs"], state["day_tokens"] = d, 0, 0
-        if state["day_runs"] >= c["per_day"]:
+            state["day"], state["day_runs"], state["dash_runs"], state["day_tokens"] = d, 0, 0, 0
+        if state[runs] >= c["per_day"]:
             state["refused"] += 1
-            return jsonify(error="daily run cap reached"), 429
+            return "daily run cap reached", 429
         if state["day_tokens"] >= c["tok_day"]:
             state["refused"] += 1
-            return jsonify(error="daily token cap reached"), 429
-        state["minute"].append(t)
-        state["day_runs"] += 1
+            return "daily token cap reached", 429
+        state[minute].append(t)
+        state[runs] += 1
+        return None
 
+    def execute(payload, who):
+        """One run, whoever starts it (n8n, GitHub, the dashboard). Returns (answer, HTTP code)."""
+        refused = take(who)
+        if refused:
+            return {"error": refused[0]}, refused[1]
+        c, t = cfg(), now()
         mode, raw = model_call_factory(c)
 
         def counted(system, user):
@@ -168,17 +187,19 @@ def make_app(model_client=None, now=time.time):
                 raise RuntimeError("token cap hit during run")
             return text, usage
 
-        payload = request.get_json(silent=True) or {}
         try:
             result = desk.run_once(payload, store, Ctx(c["shadow"], mode, counted))
         except Exception as e:  # never leak internals or secrets
             state["recent"].appendleft({"at": datetime.fromtimestamp(t, timezone.utc).isoformat(),
                                         "ok": False, "summary": type(e).__name__})
-            return jsonify(error="run failed", type=type(e).__name__), 500
+            return {"error": "run failed", "type": type(e).__name__}, 500
         state["recent"].appendleft({"at": datetime.fromtimestamp(t, timezone.utc).isoformat(),
                                     "ok": True, "summary": result.get("summary", "")})
-        return jsonify(ok=True, mode=mode, shadow=c["shadow"], **result)
+        return {"ok": True, "mode": mode, "shadow": c["shadow"], **result}, 200
 
+    control = types.SimpleNamespace(take=take, run=execute, paused=lambda: state["paused"],
+                                    set_paused=lambda on: state.update(paused=on))
+    app.register_blueprint(console.blueprint(control))
     return app
 
 

@@ -1,0 +1,33 @@
+/* Only on the live address: sign out, "run now", and clear labels for what needs your own computer. */
+(() => {
+  const side = document.querySelector("nav.side");
+  const out = document.createElement("form");
+  out.method = "post"; out.action = "/logout";
+  out.innerHTML = '<button class="btn sm signout">Sign out</button>';
+  side.insertBefore(out, side.querySelector(".foot"));
+
+  const off = (sel, label, why) => { const b = document.querySelector(sel); if (b) { b.disabled = true; b.textContent = label; b.title = why; } };
+  off('#engSeg [data-v="claude-code"]', "Claude Code (PC only)", "Only on your computer: it uses your Claude login.");
+  off('#engSeg [data-v="api"]', "Claude API (off)", "Not connected online yet.");
+  off('#apAuth [data-v="login"]', "Claude login (PC only)", "Only on your computer.");
+  off('#apAuth [data-v="api"]', "API key (off)", "Not connected online yet.");
+
+  const now = document.createElement("button");
+  now.className = "btn primary sm"; now.textContent = "Run the Deal Watcher now";
+  now.title = "The same run n8n starts every night. Uses the app's run limits.";
+  document.getElementById("apReset").before(now);
+  now.onclick = async () => {
+    now.disabled = true; now.textContent = "Checking prices...";
+    try {
+      const r = await fetch("/api/autopilot/wake", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+      const j = await r.json();
+      if (r.status === 401) return location.assign("/login");
+      alert(r.ok ? j.summary : "Not run: " + j.error);
+      window.Auto.close(); window.Auto.open();
+    } catch (e) { alert("The app did not answer. It may be waking up: try again in a minute."); }
+    finally { now.disabled = false; now.textContent = "Run the Deal Watcher now"; }
+  };
+
+  const real = window.fetch;        // signed out in the meantime -> back to the sign-in page
+  window.fetch = async (...a) => { const r = await real(...a); if (r.status === 401) location.assign("/login"); return r; };
+})();

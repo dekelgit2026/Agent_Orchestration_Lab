@@ -118,7 +118,7 @@
     $("apPause").textContent = "Kill switch: " + (d.pause ? "ON" : "off");
     $("apPause").classList.toggle("on", d.pause);
     const spent = (d.costs || []).reduce((a, r) => a + (Number(r.cost_usd) || 0), 0);
-    $("apBanner").innerHTML = d.sim.launch_enabled ?
+    $("apBanner").innerHTML = d.online ? d.online : d.sim.launch_enabled ?
       `<b>Live wakes.</b> At 0:00 the night file is copied to inbox/ and <span class="mono">claude -p "/wake-routine"</span> really runs (web off, allow-list only, cap $0.50 per wake session). Shadow mode: proposals and drafts are files; nothing is bought or sent. Wakes so far: ${(d.costs || []).length}, $${spent.toFixed(3)}.` :
       `<b>UI preview.</b> The scheduler arms and counts down for real, but at 0:00 it only shows what would happen: no file is copied and Claude is not started. The wake routine is built in P2.`;
     const apiBtn = $("apAuth").querySelector('[data-v="api"]');
@@ -172,7 +172,7 @@
   $("apReset").onclick = async () => {
     if (!confirm("Clear state/ (keeps the watchlist), output/ and inbox/? A snapshot is saved first in snapshots/, so nothing is lost.")) return;
     const r = await api("/api/autopilot/reset", {}); S.since = 0; $("apLive").innerHTML = "";
-    alert(`Removed ${r.removed.length} file(s). Saved first as snapshots/${r.snapshot}
+    alert(S.data?.online ? "Cleared. The next Deal Watcher run starts fresh." : `Removed ${r.removed.length} file(s). Saved first as snapshots/${r.snapshot}
 To undo: python app/autopilot.py --restore ${r.snapshot}`); refresh();
   };
   $("apPause").onclick = async () => { await api("/api/autopilot/pause", {on: !S.data?.pause}); refresh(); };

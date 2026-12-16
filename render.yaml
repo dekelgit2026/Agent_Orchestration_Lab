@@ -24,5 +24,9 @@ services:
         value: shopiq-desk
       - key: RUN_TOKEN        # you type this value in the Render dashboard
         sync: false
+      - key: DASH_EMAIL       # who may sign in to the dashboard; you type both in Render
+        sync: false
+      - key: DASH_PASSWORD
+        sync: false
       - key: ANTHROPIC_API_KEY  # optional; without it the desk runs in mock mode
         sync: false
