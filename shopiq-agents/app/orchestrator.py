@@ -310,9 +310,15 @@ def feasibility_gate(run):
         if floors:
             priced.append((min(floors), r))
     within = [x for x in priced if x[0] <= budget]
-    run.coverage = {"meet_must_haves": len(fitting), "in_budget": len(within),
-                    "in_budget_models": [r["id"] for _, r in sorted(within, key=lambda x: x[0])][:4],
-                    "next_cheapest_models": [r["id"] for pf, r in sorted(priced, key=lambda x: x[0]) if pf > budget][:2]}
+    if dataset == "real":
+        # wide real catalog (hundreds of models): the shortlist is the BEST specs within budget, not the cheapest
+        # (cheapest-first sent a 4,800 ILS laptop search to 2,000 ILS machines). Spec quality is code: agents.value_raw.
+        best = sorted(within, key=lambda x: (-agents.value_raw(need["category"], x[1]["specs"]), x[0]))
+        shortlist, more = [r["id"] for _, r in best][:5], 1
+    else:
+        shortlist, more = [r["id"] for _, r in sorted(within, key=lambda x: x[0])][:4], 2
+    run.coverage = {"meet_must_haves": len(fitting), "in_budget": len(within), "in_budget_models": shortlist,
+                    "next_cheapest_models": [r["id"] for pf, r in sorted(priced, key=lambda x: x[0]) if pf > budget][:more]}
     if len(within) >= 2 or req.get("proceed"):
         return None
     priced.sort(key=lambda x: x[0])

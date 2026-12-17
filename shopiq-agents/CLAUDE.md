@@ -9,6 +9,8 @@ Principle: **code fetches and computes, the model judges.**
 2. FEASIBILITY GATE (code, $0): if fewer than 2 catalog models meet the must-haves within budget, ask the user
    (continue / raise budget to X / relax a must-have) before any agent runs. Skipped when the user chose to continue
    or the catalog does not cover the category.
+   Real catalog (382 models, built by code from Zap pages: tools/build_catalog_zap.py, $0): the shortlist handed to the
+   scout is the best specs within budget (agents.value_raw), not the cheapest.
 3. STAGE 1 - product-scout: candidate models meeting every must-have. None -> stop and say what to relax.
 4. STAGE 2 - deal-hunter || review-analyst in parallel on the candidate list. No offers at all -> stop (never invent).
 4b. LIVE PRICE CHECK (code, $0, real snapshot catalog, when SHOPIQ_LIVE_PRICES=1 - the online app sets it): up to 6
