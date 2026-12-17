@@ -1404,5 +1404,197 @@
         "to": "review"
       }
     ]
+  },
+  "live": {
+    "title": "Live now: what really runs on Render and n8n (17 Dec 2026)",
+    "lanes": [
+      {
+        "id": "start",
+        "label": "Who starts a run (outside the app)"
+      },
+      {
+        "id": "gate",
+        "label": "The app on Render: the gate"
+      },
+      {
+        "id": "watch",
+        "label": "Deal Watcher"
+      },
+      {
+        "id": "pipeline",
+        "label": "ShopIQ pipeline (unchanged from V2)"
+      },
+      {
+        "id": "out",
+        "label": "Results"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "trigger",
+        "lane": "start",
+        "label": "n8n · every night 03:00",
+        "sub": "wake, wait 60 s, check, then POST /run",
+        "kind": "client",
+        "status": "ready",
+        "now": "n8n's timer wakes the sleeping app, waits until /healthz answers (5 tries), then calls /run with its own run-token login.",
+        "missing": "One owner only (the plan: a scheduler per user). Not published yet: it runs only when someone starts it."
+      },
+      {
+        "id": "dashboard",
+        "lane": "start",
+        "label": "You · dashboard",
+        "sub": "Run the Deal Watcher now",
+        "kind": "client",
+        "status": "ready",
+        "now": "The signed-in owner presses the button in Autopilot. Same run, its own daily count.",
+        "missing": "One owner sign-in, no user accounts."
+      },
+      {
+        "id": "gate",
+        "lane": "gate",
+        "label": "Gate",
+        "sub": "token, rate limit, $ limits, pause",
+        "kind": "check",
+        "status": "ready",
+        "now": "Refuses a wrong token, too many runs, a used-up daily dollar limit, or a paused app. Every Claude call reserves its worst case first.",
+        "missing": "No per-user quotas (one owner). The day's dollar total also lives in a browser cookie, because the free app forgets."
+      },
+      {
+        "id": "supervisor",
+        "lane": "watch",
+        "label": "Wake supervisor",
+        "sub": "re-checks watched searches",
+        "kind": "supervisor",
+        "status": "ready",
+        "now": "Reads the night's price events, drops duplicates, quarantines bad rows, and decides which watches need a full search (at most 3).",
+        "missing": "Written in code for the live version; with an API key only its summary line comes from a model."
+      },
+      {
+        "id": "memory",
+        "lane": "watch",
+        "label": "Memory",
+        "sub": "watchlist, prices seen, reported deals",
+        "kind": "store",
+        "status": "partial",
+        "now": "Files on Render's disk.",
+        "missing": "ERASED when the free app sleeps, restarts or deploys. Needs a hosted database (the biggest gap)."
+      },
+      {
+        "id": "orchestrator",
+        "lane": "pipeline",
+        "label": "Orchestrator",
+        "sub": "staged pipeline + validator loop",
+        "kind": "orchestrator",
+        "status": "ready",
+        "now": "The same orchestrator as V2 (Meeting 8): stage 1 scout, stage 2 deals and reviews in parallel, stage 3 recommender.",
+        "missing": "Runs inside the web request: no job queue, so a long run can pass n8n's 180-second trial limit."
+      },
+      {
+        "id": "agents",
+        "lane": "pipeline",
+        "label": "4 specialist agents",
+        "sub": "scout · deals · reviews · recommender",
+        "kind": "engine",
+        "status": "ready",
+        "now": "The same four agents and contracts as V2.",
+        "missing": "Nothing new needed for the live slice."
+      },
+      {
+        "id": "engine",
+        "lane": "pipeline",
+        "label": "Engine",
+        "sub": "Demo ($0) or Claude API",
+        "kind": "engine",
+        "status": "ready",
+        "now": "Demo engine for free runs; Claude API with hard dollar limits ($0.08 target, $0.18 max per search, $0.70 a day).",
+        "missing": "No retries or model routing yet. The Claude login works only on your computer."
+      },
+      {
+        "id": "validator",
+        "lane": "pipeline",
+        "label": "Validator",
+        "sub": "check_shop: prices, budget, must-haves",
+        "kind": "validator",
+        "status": "ready",
+        "now": "Checks every pick against real offers before it counts; a failure sends only the recommender back.",
+        "missing": "No price re-check right before an email goes out."
+      },
+      {
+        "id": "results",
+        "lane": "out",
+        "label": "Dashboard results",
+        "sub": "Autopilot: deals, waiting for you",
+        "kind": "output",
+        "status": "ready",
+        "now": "Deals, items waiting for you and no-change items appear in Autopilot after each run.",
+        "missing": "Erased when the app sleeps, like the memory. The emails are the lasting record."
+      },
+      {
+        "id": "email",
+        "lane": "out",
+        "label": "n8n · email",
+        "sub": "digest, or an alert on failure",
+        "kind": "output",
+        "status": "ready",
+        "now": "n8n emails the owner the digest after a good run, or an alert with the status code after a failed one, from ShopIQ's own Gmail login.",
+        "missing": "The alert uses the same Gmail login, so it cannot report a Gmail failure. No email in the morning = check n8n."
+      }
+    ],
+    "edges": [
+      {
+        "from": "trigger",
+        "to": "gate"
+      },
+      {
+        "from": "dashboard",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "supervisor"
+      },
+      {
+        "from": "supervisor",
+        "to": "memory"
+      },
+      {
+        "from": "supervisor",
+        "to": "orchestrator"
+      },
+      {
+        "from": "orchestrator",
+        "to": "agents"
+      },
+      {
+        "from": "agents",
+        "to": "engine"
+      },
+      {
+        "from": "orchestrator",
+        "to": "validator"
+      },
+      {
+        "from": "supervisor",
+        "to": "results"
+      },
+      {
+        "from": "results",
+        "to": "email"
+      },
+      {
+        "from": "gate",
+        "to": "orchestrator"
+      }
+    ],
+    "not_live": [
+      "Database for memory and watch state (memory is erased on sleep)",
+      "Job queue and workers (runs happen inside the web request)",
+      "User accounts and per-user schedules (one owner today)",
+      "Review and promotion gate (shadow mode only)",
+      "Price-change feed from a partner API (demo price events today)",
+      "Hebrew / RTL interface",
+      "Secrets manager, eval CI, compliance checks, international shops, cache layer"
+    ]
   }
 }

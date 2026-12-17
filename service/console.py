@@ -244,6 +244,11 @@ def blueprint(control):
     def architecture():
         return send_from_directory(desk.SHOPIQ / "app", "architecture.json")
 
+    @bp.get("/api/live")
+    def live():
+        """The Live now view: each recent run's path through the app (numbers and our own words only)."""
+        return jsonify(control.trail())
+
     @bp.get("/api/runs")
     def runs():
         return jsonify(local.list_runs())

@@ -223,3 +223,9 @@ textarea.f:focus{border-color:var(--orch);box-shadow:0 0 0 3px rgba(139,124,255,
 .sbar em{font-style:normal;color:var(--ink);text-align:right}
 .scores .tot{grid-column:1/-1;text-align:right;color:var(--muted)} .scores .tot b{color:var(--ink);font-size:14px}
 table.mini tr.hl td{background:rgba(74,222,128,.08)}
+
+/* Live now (architecture): recent real runs */
+.liveruns{display:grid;gap:8px}
+.liverun{padding:10px 12px;border:1px solid var(--line,#2a2f45);border-left:3px solid var(--ok);border-radius:10px;display:grid;gap:4px}
+.liverun.bad{border-left-color:var(--bad)}
+.liverun .btn{justify-self:start;margin-top:4px}

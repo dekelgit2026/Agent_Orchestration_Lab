@@ -12,7 +12,7 @@ import server  # noqa: E402
 
 ME = {"email": "owner@example.test", "password": "only-for-tests"}
 PRIVATE = ["/", "/static/app.js", "/online/online.js", "/api/status", "/api/runs", "/api/db", "/api/architecture",
-           "/api/autopilot", "/api/autopilot/sim"]
+           "/api/autopilot", "/api/autopilot/sim", "/api/live"]
 
 
 @pytest.fixture
@@ -115,3 +115,24 @@ def test_run_ids_cannot_reach_other_files(web):
     web.post("/login", data=ME)
     for rid in ("..", "..%2f..%2fstate", "sample"):
         assert web.get("/api/runs/" + rid).status_code == 404
+
+
+def test_live_view_shows_each_runs_path(web):
+    web.post("/login", data=ME)
+    assert web.get("/api/live").json["runs"] == []
+    assert web.post("/run", headers={"X-Run-Token": "t0ken", "X-Run-Source": "n8n"}, json={}).status_code == 200
+    assert web.post("/run", headers={"X-Run-Token": "guess-9f3k", "X-Run-Source": "<b>x"}, json={}).status_code == 401
+    runs = web.get("/api/live").json["runs"]
+    bad, good = runs
+    assert good["source"] == "n8n" and good["ok"] and [s[0] for s in good["steps"]][:3] == ["trigger", "gate", "supervisor"]
+    assert good["steps"][-1][0] == "email"                    # n8n emails next: shown, but the app cannot see it
+    assert bad["source"] == "api" and not bad["ok"] and bad["steps"][-1][:2] == ["gate", False]
+    assert "t0ken" not in str(runs) and "guess-9f3k" not in str(runs)
+
+
+def test_live_view_shows_a_refused_dashboard_run(web, monkeypatch):
+    monkeypatch.setenv("MAX_RUNS_PER_DAY", "0")
+    web.post("/login", data=ME)
+    assert web.post("/api/autopilot/wake", json={}).status_code == 429
+    run = web.get("/api/live").json["runs"][0]
+    assert run["source"] == "dashboard" and run["steps"][0][0] == "dashboard" and run["steps"][1][1] is False

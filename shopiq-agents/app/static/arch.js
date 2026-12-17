@@ -2,6 +2,8 @@
 const Arch = window.Arch = (() => {
   let data = null, mode = "local", scope = "local", era = "before", selected = null, speed = 350, playing = null, counts = {}, zoom = 1;
   const isOps = () => mode === "operational" || mode === "operational2";
+  const isLive = () => mode === "live";
+  const LIVE_LBL = {ready: "Live", partial: "Partly live", missing: "Not live"};
   const isAdded = n => (mode === "watcher" || mode === "operational2") && n.change && n.change !== "unchanged";
   const KIND_C = {supervisor: "#f472b6", check: "var(--warn)", client: "#60a5fa", output: "var(--val)", orchestrator: "var(--orch)", validator: "var(--val)", engine: "var(--store)",
                   tool: "var(--tool)", store: "var(--store)"};
@@ -11,6 +13,7 @@ const Arch = window.Arch = (() => {
 
   function colorOf(n) {
     if (isOps()) return null;
+    if (isLive()) return null;
     if (n.kind === "agent") return App.META[n.id].c;
     if (n.kind === "orchestrator") return "var(--orch)";
     return KIND_C[n.kind] || "var(--tool)";
@@ -19,7 +22,9 @@ const Arch = window.Arch = (() => {
   async function render() {
     await load();
     const d = data[mode];
-    $("archSub").textContent = mode === "local"
+    $("archSub").textContent = isLive()
+      ? "LIVE NOW: what really runs on Render and n8n today. Every new run lights up its path step by step (this page checks every 5 seconds). Click any box for what is live and what is not."
+      : mode === "local"
       ? "BEFORE (V2, Meeting 8): the shopper types a need and presses Run; the code orchestrator drives 4 agents. Replay a run to watch delegation, tool calls, validation and re-delegation."
       : mode === "watcher"
       ? "AFTER (ShopIQ 2.0): nobody presses Run. A schedule wakes one supervisor agent that re-checks past searches with code and calls the SAME pipeline as one tool. Dimmed = unchanged from V2; click any box."
@@ -27,9 +32,13 @@ const Arch = window.Arch = (() => {
       ? "AFTER (2.0), to ship: what a hosted, multi-user Deal Watcher adds. Pink = new for 2.0, amber tag = existing box that changes. Colour stripe = readiness. Click any box for the gap."
       : "BEFORE (V2), to ship: what a hosted, multi-user version needs. Colour = readiness: green exists today, amber partly there, red dashed missing. Click any box for the gap.";
     $("replayBar").style.display = mode === "local" ? "" : "none";
+    if (isLive()) $("replayBar").style.display = "";
     $("lanes").innerHTML = d.lanes.map(l => `<div class="lane" data-lane="${l.id}"><h4>${l.label}</h4><div class="lnodes">${
       d.nodes.filter(n => n.lane === l.id).map(n => {
         const c = colorOf(n);
+        if (isLive()) return `<div class="node st-${n.status}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
+          <div class="nl">${App.esc(n.label)}</div><div class="ns">${App.esc(n.sub || "")}</div>
+          <span class="badge pill ${n.status}">${LIVE_LBL[n.status]}</span> <span class="cnt"></span></div>`;
         return `<div class="node ${isOps() ? "st-" + n.status : ""} ${(mode === "watcher" || mode === "operational2") && n.change === "unchanged" ? "same" : ""} ${isAdded(n) && n.change !== "changed" ? "added" : ""} ${n.change === "changed" ? "changed" : ""}" id="n-${n.id}" data-id="${n.id}" ${c ? `style="--c:${c}"` : ""}>
           <div class="nl">${App.esc(n.label)}</div><div class="ns">${App.esc(n.sub || "")}</div>
           ${isOps() ? `<span class="badge pill ${n.status}">${STATUS_LBL[n.status]}</span>${mode === "operational2" && n.change !== "unchanged" ? ` <span class="badge pill">${n.change}</span>` : ""}`
@@ -38,8 +47,9 @@ const Arch = window.Arch = (() => {
     applyZoom();
     document.querySelectorAll("#lanes .node").forEach(el => el.onclick = () => select(el.dataset.id));
     legend(); extra(); gaps();
-    select(selected && d.nodes.find(n => n.id === selected) ? selected : ({local: d.nodes[2].id, watcher: d.nodes[3].id, operational2: "supervisor"}[mode] || d.nodes[0].id));
-    if (mode === "local") applyCounts();
+    select(selected && d.nodes.find(n => n.id === selected) ? selected : ({local: d.nodes[2].id, watcher: d.nodes[3].id, operational2: "supervisor", live: "gate"}[mode] || d.nodes[0].id));
+    if (mode === "local" || isLive()) applyCounts();
+    if (isLive()) livePoll(true);
   }
 
   /* ---------------- wires */
@@ -92,6 +102,11 @@ const Arch = window.Arch = (() => {
   window.addEventListener("resize", () => data && document.querySelector("#v-arch.on") && applyZoom());
 
   function legend() {
+    if (isLive()) {
+      $("replayBar").querySelectorAll(".runpick,#replayBtn,#speedSeg").forEach(x => x.style.display = "none");
+      $("archLegend").innerHTML = `<span><i class="sw" style="background:var(--ok)"></i>live</span><span><i class="sw" style="background:var(--warn)"></i>partly live</span><span><i class="sw" style="background:#60a5fa;height:2px"></i>a run passing through</span><span><i class="sw" style="background:var(--bad);height:2px"></i>stopped here</span>`;
+      return;
+    }
     if (mode === "watcher" || mode === "operational2") { $("archLegend").innerHTML = ""; $("replayBar").style.display = "";
       $("replayBar").querySelectorAll(".runpick,#replayBtn,#speedSeg").forEach(x => x.style.display = "none");
       $("archLegend").innerHTML = `<span><i class="sw" style="background:#f472b6"></i>added in 2.0</span><span><i class="sw" style="background:transparent;border:1px dashed var(--muted)"></i>unchanged from V2</span><span><i class="sw" style="background:#f472b6;height:2px"></i>new wiring</span>${mode === "operational2" ? '<span><i class="sw" style="background:var(--warn)"></i>existing box that changes</span>' : ""}`; return; }
@@ -106,6 +121,14 @@ const Arch = window.Arch = (() => {
     selected = id;
     document.querySelectorAll("#lanes .node").forEach(el => el.classList.toggle("sel", el.dataset.id === id));
     const n = data[mode].nodes.find(x => x.id === id); if (!n) return;
+    if (isLive()) {
+      const last = (liveRuns.find(r => r.steps.some(s => s[0] === id)) || {}).steps?.find(s => s[0] === id);
+      $("detail").innerHTML = `<div class="ptitle">Live now</div><div style="display:flex;gap:8px;align-items:center"><h3 style="margin:0">${App.esc(n.label)}</h3><span class="pill ${n.status}">${LIVE_LBL[n.status]}</span></div>
+        <div class="k">What runs here today</div><p>${App.esc(n.now)}</p>
+        <div class="k">Not live yet</div><p class="muted">${App.esc(n.missing)}</p>
+        ${counts[id] ? `<div class="k">Recent runs</div><p>${counts[id]} run(s) passed here since the app started.${last ? " Last: " + App.esc(last[2]) + "." : ""}</p>` : ""}`;
+      return;
+    }
     if (!isOps()) {
       $("detail").innerHTML = `<div class="ptitle">Component${n.change ? ` · <span class="pill ${n.change === "unchanged" ? "" : "partial"}">${App.esc(n.change)}</span>` : ""}</div><h3 style="margin:0 0 2px">${App.esc(n.label)}</h3><div class="muted mono" style="font-size:12px">${App.esc(n.file)}</div>
         <div class="k">What it does</div><p>${App.esc(n.desc)}</p>
@@ -120,6 +143,7 @@ const Arch = window.Arch = (() => {
   }
 
   function extra() {
+    if (isLive()) { liveList(); return; }
     if (mode === "watcher") {
       $("archExtra").innerHTML = `<div class="ptitle">Before → after</div>
         <table class="ba"><tr><th></th><th>Before · V2</th><th>After · 2.0</th></tr>
@@ -159,6 +183,11 @@ const Arch = window.Arch = (() => {
   }
 
   function gaps() {
+    if (isLive()) {
+      $("gapSection").innerHTML = `<div class="ptitle" style="margin-top:22px">Planned in the operational design, not live yet</div><ul>${
+        data.live.not_live.map(x => `<li>${App.esc(x)}</li>`).join("")}</ul>`;
+      return;
+    }
     if (!isOps()) { $("gapSection").innerHTML = ""; return; }
     const cats = {};
     data[mode].nodes.forEach(n => (cats[n.category] = cats[n.category] || []).push(n));
@@ -247,6 +276,62 @@ const Arch = window.Arch = (() => {
     step();
   }
 
+  /* ---------------- Live now: real runs from n8n and the dashboard, read from /api/live */
+  let liveRuns = [], liveSeen = 0, liveTimer = null, liveInfo = null, liveQueue = [], livePlaying = false;
+  function liveList() {
+    const ago = iso => { const s = Math.round((Date.now() - new Date(iso)) / 1000); return s < 90 ? s + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : new Date(iso).toLocaleString(); };
+    const head = liveInfo === "offline"
+      ? `<p class="muted">The Live now view reads the runs of the app on Render. Open it on the live address (signed in) to watch real runs.</p>`
+      : liveInfo ? `<p class="muted" style="font-size:12px">App memory since ${new Date(liveInfo.started_at).toLocaleString()} · shadow mode ${liveInfo.shadow ? "on" : "OFF"}${liveInfo.paused ? " · <b>PAUSED</b>" : ""} · Claude API ${liveInfo.api_key ? "on" : "off"}. Runs are erased when the free app sleeps.</p>` : "";
+    $("archExtra").innerHTML = `<div class="ptitle">Recent runs</div>${head}${
+      liveRuns.length ? `<div class="liveruns">${liveRuns.slice(0, 8).map(r => `<div class="liverun ${r.ok ? "" : "bad"}">
+        <div><b>${App.esc(r.source)}</b> <span class="muted">${ago(r.at)}${r.woke ? " · woke the app" : ""}${r.seconds ? " · " + r.seconds + " s" : ""}</span></div>
+        <div style="font-size:12.5px">${App.esc(r.summary || "")}</div>
+        <button class="btn sm" data-replay="${r.id}">&#9654; Replay</button></div>`).join("")}</div>`
+      : liveInfo && liveInfo !== "offline" ? `<p class="muted">No runs since the app started. Press "Run the Deal Watcher now" in Autopilot, or start the n8n workflow, and watch it here.</p>` : ""}`;
+    document.querySelectorAll("[data-replay]").forEach(b => b.onclick = () => { const r = liveRuns.find(x => x.id === +b.dataset.replay); if (r) liveAnimate(r); });
+  }
+  async function livePoll(first) {
+    clearTimeout(liveTimer);
+    if (!isLive()) return;
+    try {
+      const r = await fetch("/api/live");
+      if (r.status === 404) { liveInfo = "offline"; liveList(); return; }
+      const j = await r.json();
+      liveInfo = j; liveRuns = j.runs || [];
+      counts = {}; liveRuns.forEach(run => run.steps.forEach(s => counts[s[0]] = (counts[s[0]] || 0) + 1)); applyCounts();
+      const fresh = liveRuns.filter(x => x.id > liveSeen).reverse();
+      if (liveRuns.length) liveSeen = Math.max(liveSeen, liveRuns[0].id);
+      if (!first) fresh.forEach(x => liveQueue.push(x));
+      liveList(); liveNext();
+    } catch (e) { /* the app is waking up: try again */ }
+    liveTimer = setTimeout(() => livePoll(false), 5000);
+  }
+  function liveNext() { if (!livePlaying && liveQueue.length) liveAnimate(liveQueue.shift()); }
+  function liveAnimate(run) {
+    if (!isLive()) return;
+    livePlaying = true;
+    document.querySelectorAll("#lanes .node").forEach(n => n.classList.remove("active", "done", "error"));
+    let i = 0;
+    const step = () => {
+      if (i >= run.steps.length || !isLive()) {
+        livePlaying = false;
+        $("caption").innerHTML = `<span class="who" style="color:${run.ok ? "var(--ok)" : "var(--bad)"}">${run.ok ? "Done" : "Stopped"}</span><span>${App.esc(run.source)} · ${App.esc(run.summary || "")}</span>`;
+        return setTimeout(liveNext, 1200);
+      }
+      const [id, ok, text] = run.steps[i++];
+      const seen = run.steps.slice(0, i - 1).map(x => x[0]).reverse();
+      const from = seen.find(f => $(`w-${f}--${id}`) || $(`w-${id}--${f}`));
+      if (from) flow(from, id, ok === false ? "var(--bad)" : "#60a5fa", 1400);
+      flash(id, "active", 1400);
+      const el = node(id);
+      if (el) setTimeout(() => el.classList.add(ok === false ? "error" : "done"), 600);
+      $("caption").innerHTML = `<span class="who" style="color:${ok === false ? "var(--bad)" : "#60a5fa"}">${App.esc(run.source)}</span><span>${App.esc(text)}</span>`;
+      setTimeout(step, 1100);
+    };
+    step();
+  }
+
   /* live queue (Mission Control runs) */
   let q = [], qt = null;
   App.listeners.push((evs, snap, kind) => {
@@ -256,9 +341,11 @@ const Arch = window.Arch = (() => {
     if (!qt) { const tick = () => { if (!q.length) { qt = null; return; } apply(q.shift()); qt = setTimeout(tick, 160); }; tick(); }
   });
 
-  const pick = () => { mode = scope === "local" ? (era === "before" ? "local" : "watcher") : (era === "before" ? "operational" : "operational2");
+  const pick = () => { mode = scope === "live" ? "live" : scope === "local" ? (era === "before" ? "local" : "watcher") : (era === "before" ? "operational" : "operational2");
+    $("archEra").style.display = scope === "live" ? "none" : "";
     selected = null; render();
-    $("caption").innerHTML = mode === "watcher" ? '<span class="who muted">2.0</span><span class="muted">Watch it run for real in Autopilot → Scheduler simulator (Live run).</span>'
+    $("caption").innerHTML = isLive() ? '<span class="who muted">Live</span><span class="muted">Waiting for the next run. Start one from Autopilot or n8n, or replay a recent run.</span>'
+      : mode === "watcher" ? '<span class="who muted">2.0</span><span class="muted">Watch it run for real in Autopilot → Scheduler simulator (Live run).</span>'
       : '<span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span>'; };
   App.seg("archScope", v => { scope = v; pick(); });
   App.seg("archEra", v => { era = v; pick(); });
