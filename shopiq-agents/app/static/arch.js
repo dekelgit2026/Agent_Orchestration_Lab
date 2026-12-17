@@ -23,7 +23,7 @@ const Arch = window.Arch = (() => {
     await load();
     const d = data[mode];
     $("archSub").textContent = isLive()
-      ? "LIVE NOW: what really runs on Render and n8n today. Every new run lights up its path step by step (this page checks every 5 seconds). Click any box for what is live and what is not."
+      ? "LIVE NOW: what really runs on Render and n8n today. Every run lights up its path step by step: Mission Control searches while they run, n8n and Autopilot runs within 5 seconds. Click any box for what is live and what is not."
       : mode === "local"
       ? "BEFORE (V2, Meeting 8): the shopper types a need and presses Run; the code orchestrator drives 4 agents. Replay a run to watch delegation, tool calls, validation and re-delegation."
       : mode === "watcher"
@@ -302,12 +302,12 @@ const Arch = window.Arch = (() => {
       counts = {}; liveRuns.forEach(run => run.steps.forEach(s => counts[s[0]] = (counts[s[0]] || 0) + 1)); applyCounts();
       const fresh = liveRuns.filter(x => x.id > liveSeen).reverse();
       if (liveRuns.length) liveSeen = Math.max(liveSeen, liveRuns[0].id);
-      if (!first) fresh.forEach(x => liveQueue.push(x));
+      if (!first) fresh.filter(x => !(x.run_id && shownHere.has(x.run_id))).forEach(x => liveQueue.push(x));
       liveList(); liveNext();
     } catch (e) { /* the app is waking up: try again */ }
     liveTimer = setTimeout(() => livePoll(false), 5000);
   }
-  function liveNext() { if (!livePlaying && liveQueue.length) liveAnimate(liveQueue.shift()); }
+  function liveNext() { if (!livePlaying && !lqt && liveQueue.length) liveAnimate(liveQueue.shift()); }
   function liveAnimate(run) {
     if (!isLive()) return;
     livePlaying = true;
@@ -332,6 +332,46 @@ const Arch = window.Arch = (() => {
     step();
   }
 
+  /* Live now: a Mission Control search running in THIS tab lights up as it happens (same mapping as console.search_steps) */
+  const AGENT_NAMES = {"product-scout": "scout", "deal-hunter": "deal agent", "review-analyst": "review agent"};
+  function liveStepOf(e, engine) {
+    const a = e.actor, k = e.action;
+    if (a === "orchestrator" && k === "start") return ["dashboard", true, `search started in Mission Control (${engine || e.engine || ""} engine)`];
+    if (a === "orchestrator" && k === "intake.ok") return ["gate", true, "signed in, within the run limits"];
+    if (a === "orchestrator" && k === "delegate") return ["orchestrator", true, `hands the work to the ${AGENT_NAMES[e.agent] || e.agent}`];
+    if (AGENT_NAMES[a] && k === "result") return ["agents", true, `${AGENT_NAMES[a]} finished`];
+    if (a === "recommender" && k === "result") return ["engine", true, "recommender judged the picks"];
+    if (a === "orchestrator" && k === "live.price") return ["sources", e.status !== "failed", String(e.detail || "").slice(0, 120)];
+    if (a === "orchestrator" && k === "gate.ask") return ["gate", false, "stopped: needs your decision"];
+    if (a === "validator" && k === "check_shop") return ["validator", !!e.passed, "validator " + (e.passed ? "passed" : "found problems")];
+    if (a === "orchestrator" && k === "finish") return ["results", ["success", "partial"].includes(e.status), `finished: ${e.status}`];
+    return null;
+  }
+  const shownHere = new Set();
+  let lq = [], lqt = null, lprev = null;
+  function liveTick() {
+    if (!lq.length || !isLive()) { lqt = null; return; }
+    const [id, ok, text] = lq.shift();
+    if (lprev && lprev !== id && ($(`w-${lprev}--${id}`) || $(`w-${id}--${lprev}`))) flow(lprev, id, ok === false ? "var(--bad)" : "#60a5fa", 700);
+    flash(id, "active", 700);
+    const el = node(id); if (el) el.classList.add(ok === false ? "error" : "done");
+    counts[id] = (counts[id] || 0) + 1; applyCounts();
+    $("caption").innerHTML = `<span class="who" style="color:${ok === false ? "var(--bad)" : "#60a5fa"}">search</span><span>${App.esc(text)}</span>`;
+    lprev = id;
+    lqt = setTimeout(liveTick, id === "sources" ? 250 : 550);
+  }
+  App.listeners.push((evs, snap, kind) => {
+    if (!data || !isLive() || kind !== "live" || !evs) return;
+    if (evs.some(e => e.action === "start")) { lprev = null; document.querySelectorAll("#lanes .node").forEach(n => n.classList.remove("active", "done", "error")); }
+    if (snap && snap.id && !shownHere.has(snap.id) && (snap.events || []).length > evs.length) {   // joined mid-run
+      shownHere.add(snap.id);
+      snap.events.slice(0, snap.events.length - evs.length).forEach(e => { const s = liveStepOf(e, (snap.request || {}).engine); if (s) lq.push(s); });
+    }
+    if (snap && snap.id) shownHere.add(snap.id);
+    evs.forEach(e => { const s = liveStepOf(e, (snap && snap.request || {}).engine); if (s) lq.push(s); });
+    if (!lqt) liveTick();
+  });
+
   /* live queue (Mission Control runs) */
   let q = [], qt = null;
   App.listeners.push((evs, snap, kind) => {
@@ -344,6 +384,13 @@ const Arch = window.Arch = (() => {
   const pick = () => { mode = scope === "live" ? "live" : scope === "local" ? (era === "before" ? "local" : "watcher") : (era === "before" ? "operational" : "operational2");
     $("archEra").style.display = scope === "live" ? "none" : "";
     selected = null; render();
+    // arriving while a Mission Control search runs: catch up on its earlier steps, then follow it live
+    const cur = App.current;
+    if (isLive() && cur && cur.id && !cur.final && (cur.events || []).length && !shownHere.has(cur.id)) {
+      shownHere.add(cur.id); lprev = null;
+      cur.events.forEach(e => { const s = liveStepOf(e, (cur.request || {}).engine); if (s) lq.push(s); });
+      if (!lqt) setTimeout(liveTick, 300);
+    }
     $("caption").innerHTML = isLive() ? '<span class="who muted">Live</span><span class="muted">Waiting for the next run. Start one from Autopilot or n8n, or replay a recent run.</span>'
       : mode === "watcher" ? '<span class="who muted">2.0</span><span class="muted">Watch it run for real in Autopilot → Scheduler simulator (Live run).</span>'
       : '<span class="who muted">Idle</span><span class="muted">Select a node for details, or press Replay.</span>'; };

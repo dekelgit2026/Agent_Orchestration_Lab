@@ -1444,10 +1444,10 @@
         "id": "dashboard",
         "lane": "start",
         "label": "You · dashboard",
-        "sub": "Run the Deal Watcher now",
+        "sub": "Mission Control search · Run the Deal Watcher now",
         "kind": "client",
         "status": "ready",
-        "now": "The signed-in owner presses the button in Autopilot. Same run, its own daily count.",
+        "now": "The signed-in owner starts a search in Mission Control (Demo or Claude API) or a Deal Watcher run in Autopilot. Searches light up here step by step while they run.",
         "missing": "One owner sign-in, no user accounts."
       },
       {
@@ -1509,6 +1509,16 @@
         "status": "ready",
         "now": "Demo engine for free runs; Claude API with hard dollar limits ($0.08 target, $0.18 max per search, $0.70 a day).",
         "missing": "No retries or model routing yet. The Claude login works only on your computer."
+      },
+      {
+        "id": "sources",
+        "lane": "pipeline",
+        "label": "Live price sources",
+        "sub": "Zap · Ivory · Bug · Lastprice · Wallashops",
+        "kind": "tool",
+        "status": "ready",
+        "now": "Code (no model, $0) reads today's offers for the leading candidates from the sources you chose in Mission > Sources: Zap (10-25 stores per model) and the stores read directly - Ivory, Bug, Lastprice, and Wallashops through its official MCP server. Exact model-code match only; robots.txt respected.",
+        "missing": "Stores find only the exact models on the shortlist (they often sell their own variants). KSP, Payngo, Shekem refuse automated visitors (prices via Zap only). No international stores yet (AliExpress needs its official API)."
       },
       {
         "id": "validator",
@@ -1585,6 +1595,14 @@
       {
         "from": "gate",
         "to": "orchestrator"
+      },
+      {
+        "from": "agents",
+        "to": "sources"
+      },
+      {
+        "from": "sources",
+        "to": "validator"
       }
     ],
     "not_live": [

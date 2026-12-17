@@ -121,14 +121,14 @@ def make_app(model_client=None, now=time.time):
         raw = request.headers.get("X-Run-Source", "").strip().lower()[:20]
         return raw if raw and all(ch.isalnum() or ch == "-" for ch in raw) else "api"
 
-    def trail(src, t, steps, ok, code, summary="", mode=""):
+    def trail(src, t, steps, ok, code, summary="", mode="", run_id=None):
         """One run's path, for the Live now view (behind the sign-in). Numbers and our own words only:
         no event text, no secrets. Kept in memory: erased when the free app sleeps, like everything else."""
         state["trail_id"] += 1
         woke = t - store.started_at < 240                     # the app started less than 4 minutes before this run
         state["trail"].appendleft({"id": state["trail_id"], "at": datetime.fromtimestamp(t, timezone.utc).isoformat(),
                                    "source": src, "woke": woke, "ok": ok, "code": code, "summary": summary[:200],
-                                   "mode": mode, "seconds": round(now() - t, 1), "steps": steps})
+                                   "mode": mode, "seconds": round(now() - t, 1), "steps": steps, "run_id": run_id})
 
     def steps_for(src, mode, result):
         start = "dashboard" if src == "dashboard" else "trigger"
@@ -268,7 +268,7 @@ def make_app(model_client=None, now=time.time):
                                     trail=lambda: {"runs": list(state["trail"]), "started_at": datetime.fromtimestamp(
                                         store.started_at, timezone.utc).isoformat(), "paused": state["paused"],
                                         "shadow": cfg()["shadow"], "api_key": bool(cfg()["key"])},
-                                    set_paused=lambda on: state.update(paused=on))
+                                    set_paused=lambda on: state.update(paused=on), record=trail)
     app.register_blueprint(console.blueprint(control))
     return app
 

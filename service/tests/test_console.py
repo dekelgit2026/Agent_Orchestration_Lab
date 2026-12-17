@@ -136,3 +136,25 @@ def test_live_view_shows_a_refused_dashboard_run(web, monkeypatch):
     assert web.post("/api/autopilot/wake", json={}).status_code == 429
     run = web.get("/api/live").json["runs"][0]
     assert run["source"] == "dashboard" and run["steps"][0][0] == "dashboard" and run["steps"][1][1] is False
+
+
+def test_mission_control_search_shows_in_live_now(web):
+    web.post("/login", data=ME)
+    body = {"engine": "demo", "architecture": "multi", "preset": "T-live", "catalog": "sample", "budget": 3500,   # not "custom": stays off the watchlist
+            "need": {"category": "laptop", "query": "light laptop", "must_haves_text": "", "brands": "", "priority": "balanced"}}
+    assert web.post("/api/runs", json=body).status_code == 200
+    for _ in range(60):
+        runs = [r for r in web.get("/api/live").json["runs"] if r["source"] == "search"]
+        if runs:
+            break
+        time.sleep(0.5)
+    assert runs, "the search never reached the Live now view"
+    boxes = [s[0] for s in runs[0]["steps"]]
+    assert boxes[:2] == ["dashboard", "gate"] and "orchestrator" in boxes and "validator" in boxes and boxes[-1] == "results"
+    assert runs[0]["run_id"]
+
+
+def test_search_steps_map_price_sources():
+    steps = console.search_steps([{"actor": "orchestrator", "action": "live.price", "status": "found", "detail": "Bug: 2,990 ILS"},
+                                  {"actor": "orchestrator", "action": "live.price", "status": "failed", "detail": "not read"}], "demo")
+    assert steps[-2:] == [["sources", True, "Bug: 2,990 ILS"], ["sources", False, "not read"]]

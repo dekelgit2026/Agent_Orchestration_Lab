@@ -104,6 +104,35 @@ def _same(a, b):
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
+AGENT_NAMES = {"product-scout": "scout", "deal-hunter": "deal agent", "review-analyst": "review agent"}
+
+
+def search_steps(events, engine):
+    """A search's events -> Live now steps [box, ok, text]. Same mapping as arch.js (liveStepOf)."""
+    out = [["dashboard", True, f"search started in Mission Control ({engine} engine)"], ["gate", True, "signed in, within the run limits"]]
+    for e in events:
+        a, k = e.get("actor"), e.get("action")
+        if a == "orchestrator" and k == "delegate":
+            step = ["orchestrator", True, f"hands the work to the {AGENT_NAMES.get(e.get('agent'), e.get('agent'))}"]
+        elif a in AGENT_NAMES and k == "result":
+            step = ["agents", True, f"{AGENT_NAMES[a]} finished"]
+        elif a == "recommender" and k == "result":
+            step = ["engine", True, f"recommender judged the picks ({engine})"]
+        elif a == "orchestrator" and k == "live.price":
+            step = ["sources", e.get("status") != "failed", str(e.get("detail") or "")[:120]]
+        elif a == "orchestrator" and k == "gate.ask":
+            step = ["gate", False, "stopped: needs your decision (" + str(e.get("detail") or "")[:90] + ")"]
+        elif a == "validator" and k == "check_shop":
+            step = ["validator", bool(e.get("passed")), "validator " + ("passed" if e.get("passed") else "found problems")]
+        elif a == "orchestrator" and k == "finish":
+            step = ["results", e.get("status") in ("success", "partial"), f"finished: {e.get('status')}"]
+        else:
+            continue
+        if out[-1][:2] != step[:2] or step[0] == "sources":
+            out.append(step)
+    return out if len(out) <= 40 else out[:39] + [out[-1]]          # long runs keep their last step (the result)
+
+
 def _request_for_run(body):
     """Only known fields, short texts, the Demo or Claude API engine, and our own $ limits. Nothing else can be chosen."""
     need = body.get("need") if isinstance(body.get("need"), dict) else {}
@@ -279,7 +308,22 @@ def blueprint(control):
         run = orchestrator.start(req)
         if req["preset"] == "custom" and req["architecture"] == "multi":
             threading.Thread(target=_watch_when_done, args=(run,), daemon=True).start()
+        threading.Thread(target=_record_search, args=(run,), daemon=True).start()
         return jsonify(id=run.id)
+
+    def _record_search(run):
+        """When a Mission Control search ends, add its path to the Live now view (numbers and our own words only)."""
+        for _ in range(600):
+            if run.final:
+                break
+            time.sleep(1)
+        f = run.final or {}
+        with run.lock:
+            events = list(run.events)
+        steps = search_steps(events, run.req.get("engine"))
+        ok = f.get("status") in ("success", "partial")
+        control.record("search", run.t0, steps, ok, 200, " · ".join(str(x) for x in (f.get("summary") or [f.get("status", "")])[:1]),
+                       run.req.get("engine", ""), run.id)
 
     def _watch_when_done(run):
         """A search typed into the dashboard joins the watchlist, like a search through /run."""
