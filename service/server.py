@@ -158,6 +158,14 @@ def make_app(model_client=None, now=time.time):
     def healthz():
         return jsonify(ok=True)
 
+    def catalog_info():
+        """Which real catalog this deploy carries (date + model counts): shows a stale deploy from outside."""
+        try:
+            info = desk.db.real_info() or {}
+            return {"built_at": info.get("built_at"), "models": info.get("models"), "categories": info.get("categories")}
+        except Exception as e:           # never break /status
+            return {"error": type(e).__name__}
+
     @app.get("/status")
     def status():
         c = cfg()
@@ -169,6 +177,7 @@ def make_app(model_client=None, now=time.time):
             runs_today=state["day_runs"] if state["day"] == today() else 0,
             refused_total=state["refused"],
             recent=list(state["recent"]),
+            catalog=catalog_info(),
         )
 
     @app.post("/pause")
