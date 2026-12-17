@@ -28,6 +28,7 @@ SHOPIQ = pathlib.Path(__file__).resolve().parent.parent / "shopiq-agents"
 if str(SHOPIQ / "app") not in sys.path:
     sys.path.append(str(SHOPIQ / "app"))      # append: this folder's server.py must win over ShopIQ's
 os.environ["WATCHER_ENGINE"] = "demo"
+os.environ.setdefault("SHOPIQ_LIVE_PRICES", "1")  # online: finalists get today's Zap price (code, $0); tests set 0
 import db  # noqa: E402
 import orchestrator  # noqa: E402
 import watcher  # noqa: E402

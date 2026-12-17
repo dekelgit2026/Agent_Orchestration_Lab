@@ -47,7 +47,7 @@ def _down(faults, name):
 #   synthetic = lab fixture data (made up)      snapshot = dated real catalog snapshot (stock/shipping not verified)
 #   cache     = seen by an earlier live run     live     = read on a real web page in this run
 #   estimate  = a number the model produced without a tool result behind it (flagged, never "success")
-EVIDENCE_OF_ORIGIN = {"fixture": "synthetic", "demo": "synthetic", "catalog": "snapshot", "run": "cache", "web": "cache"}
+EVIDENCE_OF_ORIGIN = {"fixture": "synthetic", "demo": "synthetic", "catalog": "snapshot", "run": "cache", "web": "cache", "zap_live": "live"}
 EVIDENCE_CLASSES = ("synthetic", "snapshot", "cache", "live", "estimate")
 
 

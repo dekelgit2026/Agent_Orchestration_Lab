@@ -26,6 +26,7 @@ import agents
 import db
 import engines
 import fx
+import live_prices
 import tools
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -330,6 +331,37 @@ def feasibility_gate(run):
                          + ". Continue anyway (costs a run), raise the budget, or relax a must-have?")}
 
 
+def live_check(run, deals):
+    """Live price check (code, $0): today's offers for the leading candidates, from their Zap model pages.
+    Real snapshot catalog only, and only when SHOPIQ_LIVE_PRICES=1. Replaces the dated snapshot price; a model no store
+    lists today is marked not available. Runs before the evidence rules, so the offers are labelled 'live' by code."""
+    if not live_prices.enabled() or run.req.get("catalog") != "real" or live_prices.max_pages() == 0:
+        return
+    budget = run.req.get("budget") or 0
+    opts = deals.get("options") or []
+    floor = lambda d: agents.price_floor(d.get("best_offer")) or 0
+    near = [d for d in opts if live_prices.zap_url(d.get("model_id"))]
+    near = sorted([d for d in near if not budget or floor(d) <= budget * 1.1], key=floor, reverse=True)
+    picked, notes = near[:live_prices.max_pages()], []
+    if not picked:
+        return
+    run.emit("orchestrator", "live.start", detail=f"checking today's price for {len(picked)} candidate(s) on Zap (code, no model, $0)")
+    for d in picked:
+        url = live_prices.zap_url(d["model_id"])
+        got = live_prices.today(d["model_id"], url)
+        if got["status"] in ("live", "cached"):
+            offers = [live_prices.as_deal_offer(o, got["stores"]) for o in got["offers"]]
+            d["best_offer"], d["other_offers"], d["offers_found"] = offers[0], offers[1:6], len(offers)
+        elif got["status"] == "none" and isinstance(d.get("best_offer"), dict):
+            d["best_offer"]["in_stock"] = False
+            d["best_offer"]["remarks"] = "no store lists it on Zap today"
+            d["other_offers"] = []
+        notes.append(f"{d['model_id']}: {got['status']} - {got['detail']}")
+        run.emit("orchestrator", "live.price", model_id=d["model_id"], status=got["status"], detail=got["detail"])
+    run.live_checked = notes
+    deals.setdefault("unknowns", []).append("live price check (Zap, code): " + "; ".join(notes))
+
+
 def enforce_offers(run, deals, agent_web_calls=0):
     """Evidence rules in CODE: evidence class from where the number came from, unknown shipping stays unknown,
     landed total = price + shipping, best offer = cheapest defensible in-stock offer. Returns the corrections made."""
@@ -337,7 +369,7 @@ def enforce_offers(run, deals, agent_web_calls=0):
     allowed = set(tools.WEB_SOURCES["deals"])
     fixed = []
     for d in deals.get("options") or []:
-        prio = {"fixture": 0, "catalog": 0, "demo": 1, "run": 2, "web": 2}
+        prio = {"zap_live": -1, "fixture": 0, "catalog": 0, "demo": 1, "run": 2, "web": 2}
         known = sorted(db.offers_for(d.get("model_id")), key=lambda r: prio.get(r["origin"], 3))
         offers = [x for x in [d.get("best_offer")] + (d.get("other_offers") or []) if isinstance(x, dict)]
         for o in offers:
@@ -610,6 +642,7 @@ def _pipeline(run):
         fr = ex.submit(_call_agent, run, "review-analyst", mission(run, "review-analyst", {"candidates": cands}), "parallel")
         deals, reviews = fd.result(), fr.result()
     run.emit("orchestrator", "fan_out.done", parallel=True)
+    live_check(run, deals)
     web0 = sum(1 for r in run.agent_runs if r["agent"] == "deal-hunter" for t in r["tool_calls"] if t["tool"] in tools.WEB_TOOL_NAMES)
     enforce_offers(run, deals, web0)
     enforce_reviews(reviews)
@@ -735,7 +768,7 @@ def learn(run, results):
     n_off = 0
     for d in (results.get("deal-hunter") or {}).get("options") or []:
         for o in [d.get("best_offer")] + (d.get("other_offers") or []):
-            if not o or o.get("evidence") not in ("live", "synthetic") or not isinstance(o.get("price"), (int, float)):
+            if not o or o.get("checked_by") or o.get("evidence") not in ("live", "synthetic") or not isinstance(o.get("price"), (int, float)):
                 continue                      # only first-hand evidence is cached; snapshot/cache/estimate are not re-learned
             if o.get("evidence") == "synthetic" and run.req.get("engine") != "demo":
                 continue

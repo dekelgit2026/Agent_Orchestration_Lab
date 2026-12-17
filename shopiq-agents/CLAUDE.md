@@ -11,6 +11,9 @@ Principle: **code fetches and computes, the model judges.**
    or the catalog does not cover the category.
 3. STAGE 1 - product-scout: candidate models meeting every must-have. None -> stop and say what to relax.
 4. STAGE 2 - deal-hunter || review-analyst in parallel on the candidate list. No offers at all -> stop (never invent).
+4b. LIVE PRICE CHECK (code, $0, real snapshot catalog, when SHOPIQ_LIVE_PRICES=1 - the online app sets it): up to 6
+   leading candidates get today's offers from their Zap model page's schema.org block (robots.txt respected, 1 page/s,
+   kept 6 h). These offers are 'live'; a model no store lists today is marked not available. app/live_prices.py.
 5. EVIDENCE RULES (code): evidence class per offer (synthetic / snapshot / cache / live / estimate) from where the number
    came from; shipping unknown stays unknown; landed_total = price + shipping, recomputed; best offer re-picked.
 6. RESEARCH STEP (one, bounded, shared): when evidence is insufficient (< 2 in-budget in-stock candidates), stale (all

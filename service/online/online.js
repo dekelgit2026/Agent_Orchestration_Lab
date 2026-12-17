@@ -30,6 +30,22 @@
     finally { now.disabled = false; now.textContent = "Run the Deal Watcher now"; }
   };
 
+  // Online, searches use the real catalog: real models, and the leading ones get today's price from Zap (code, $0).
+  const pick = window.pickPreset;
+  window.pickPreset = i => {
+    pick(i);
+    if (!App.state.real) return;
+    setCatalog("real");
+    App.state.presetSig = JSON.stringify(formFields());
+    formChanged();
+  };
+  const note = window.setCatalog;
+  window.setCatalog = v => {
+    note(v);
+    if (v === "real" && App.state.real) document.getElementById("catNote").textContent +=
+      " Online: the leading candidates get today's price from their Zap page (code, no model, $0).";
+  };
+
   const real = window.fetch;        // signed out in the meantime -> back to the sign-in page
   window.fetch = async (...a) => { 
     const r = await real(...a);
