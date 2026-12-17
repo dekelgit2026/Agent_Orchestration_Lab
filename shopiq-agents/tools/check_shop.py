@@ -50,8 +50,13 @@ def meets(specs, m):
     return str(v).lower() == str(m["value"]).lower()
 
 
+SOURCE_DOMAINS = {"zap": "zap.co.il", "ivory": "ivory.co.il", "bug": "bug.co.il", "lastprice": "lastprice.co.il", "wallashops": "wallashops.co.il"}
+
+
 def main(d):
     need = load(d, "need.json")
+    req = load(d, "request.json") or {}
+    chosen = [SOURCE_DOMAINS[x] for x in req.get("sources") if x in SOURCE_DOMAINS] if req.get("catalog") == "real" and isinstance(req.get("sources"), list) else None
     if not need:
         print("FAIL need.json missing")
         return 1
@@ -104,6 +109,8 @@ def main(d):
         check(f"pick {i} must-haves", not bad, "fails " + ", ".join(bad))
         site = str(o.get("site") or "")
         check(f"pick {i} source allowed", not any(b in site for b in BLOCKED), f"{site} is a blocked source")
+        if isinstance(chosen, list):
+            check(f"pick {i} source chosen", any(dom in site for dom in chosen), f"{site} was switched off for this search")
         check(f"pick {i} evidence", bool(match and match.get("url") and match.get("retrieved_at")), "offer has no url/retrieved_at")
         if match and match.get("evidence") == "estimate":
             warn(f"pick {i} price is an estimate", "no tool result behind the number")

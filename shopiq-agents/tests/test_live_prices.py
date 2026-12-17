@@ -16,6 +16,7 @@ import db  # noqa: E402
 import live_prices  # noqa: E402
 import orchestrator  # noqa: E402
 import server  # noqa: E402
+import stores  # noqa: E402
 
 
 def zap_page(offers, count=None):
@@ -58,10 +59,13 @@ class LivePrices(unittest.TestCase):
             self.read.append(url)
             return self.pages.get(url, zap_page([], 0))
         live_prices.fetch = fake
+        self._look = stores.look_up
+        stores.look_up = lambda src, code, cat: {"status": "not_found", "offer": None, "detail": "offline test"}
         os.environ["SHOPIQ_LIVE_PRICES"] = "1"
 
     def tearDown(self):
         live_prices.fetch, live_prices.allowed = self._fetch, self._allowed
+        stores.look_up = self._look
         os.environ.pop("SHOPIQ_LIVE_PRICES", None)
 
     def test_parse_reads_store_price_shipping_delivery(self):

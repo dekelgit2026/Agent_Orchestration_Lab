@@ -16,6 +16,10 @@ Principle: **code fetches and computes, the model judges.**
 4b. LIVE PRICE CHECK (code, $0, real snapshot catalog, when SHOPIQ_LIVE_PRICES=1 - the online app sets it): up to 6
    leading candidates get today's offers from their Zap model page's schema.org block (robots.txt respected, 1 page/s,
    kept 6 h). These offers are 'live'; a model no store lists today is marked not available. app/live_prices.py.
+   Since 18 Dec 2026 the step reads the SOURCES the shopper chose (Mission > Sources, defaults per category): Zap, Ivory,
+   Bug, Lastprice and Wallashops (official MCP) - app/stores.py, code only, exact model-code match. Offers from a source
+   the shopper switched off are removed by code (drop_unchosen), refused by the tools, and failed by the validator.
+   KSP, Payngo, Shekem refuse automated visitors: their prices come only through Zap.
 5. EVIDENCE RULES (code): evidence class per offer (synthetic / snapshot / cache / live / estimate) from where the number
    came from; shipping unknown stays unknown; landed_total = price + shipping, recomputed; best offer re-picked.
 6. RESEARCH STEP (one, bounded, shared): when evidence is insufficient (< 2 in-budget in-stock candidates), stale (all

@@ -229,3 +229,8 @@ table.mini tr.hl td{background:rgba(74,222,128,.08)}
 .liverun{padding:10px 12px;border:1px solid var(--line,#2a2f45);border-left:3px solid var(--ok);border-radius:10px;display:grid;gap:4px}
 .liverun.bad{border-left-color:var(--bad)}
 .liverun .btn{justify-self:start;margin-top:4px}
+
+/* Mission > Sources */
+.srcbox{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.srcbox .src{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid var(--line,#2a2f45);border-radius:999px;font-size:12.5px;cursor:pointer}
+.srcbox .src.off{opacity:.45;cursor:default}

@@ -47,7 +47,7 @@ def _down(faults, name):
 #   synthetic = lab fixture data (made up)      snapshot = dated real catalog snapshot (stock/shipping not verified)
 #   cache     = seen by an earlier live run     live     = read on a real web page in this run
 #   estimate  = a number the model produced without a tool result behind it (flagged, never "success")
-EVIDENCE_OF_ORIGIN = {"fixture": "synthetic", "demo": "synthetic", "catalog": "snapshot", "run": "cache", "web": "cache", "zap_live": "live"}
+EVIDENCE_OF_ORIGIN = {"fixture": "synthetic", "demo": "synthetic", "catalog": "snapshot", "run": "cache", "web": "cache", "zap_live": "live", "store_live": "live"}
 EVIDENCE_CLASSES = ("synthetic", "snapshot", "cache", "live", "estimate")
 
 
@@ -99,8 +99,15 @@ def price_cache(args, faults):
             "results": [{**_offer_row(o), "fresh_for_min": o["fresh_for_min"]} for o in rows]}
 
 
+def _off(faults, source):
+    """The shopper switched this source off for the search (real catalog): the tool refuses."""
+    if (faults or {}).get("_sources") is not None and source not in faults["_sources"]:
+        raise ToolError(f"{source} is switched off for this search (Mission > Sources)")
+
+
 def zap_compare(args, faults):
     _down(faults, "zap")
+    _off(faults, "zap")
     rows = [o for o in db.offers_for(args.get("model_id"), ["zap.co.il"]) if o["origin"] in ("fixture", "catalog")]
     return {"source": "zap.co.il (fixture)", "retrieved_at": now_iso(), "results": [_offer_row(o) for o in rows]}
 
@@ -179,16 +186,25 @@ def client_tools(agent):
     return [n for n in AGENT_TOOLS[agent] if n != "web_search"]
 
 
+def tools_store_domains():
+    """Shop domains that map to a choosable source, plus the stores we never read directly."""
+    import stores
+    return {v["domain"] for v in stores.SOURCES.values()} | set(stores.NOT_READ)
+
+
 def anthropic_tool_defs(agent):
     return [{"name": n, "description": TOOLS[n]["description"], "input_schema": TOOLS[n]["schema"]} for n in client_tools(agent)]
 
 
-def anthropic_web_tools(agent, searches=3, fetches=3, model=""):
+def anthropic_web_tools(agent, searches=3, fetches=3, model="", only=None):
     """Server web tools for one research call. Budget comes from the RUN (shared across agents), not per agent.
     Haiku uses the basic tool versions (the _20260209 dynamic-filtering variants need Sonnet/Opus)."""
     kind = WEB_KIND.get(agent)
     doms = WEB_SOURCES[kind] if kind else sorted({d for v in WEB_SOURCES.values() for d in v})
     doms = [d for d in doms if d not in BLOCKED_SOURCES]
+    if only is not None and kind == "deals":       # shop sites the shopper switched off are not searched (review/spec sites stay)
+        import stores
+        doms = [d for d in doms if stores.source_of(d) in only or (not stores.source_of(d) and d not in tools_store_domains())]
     basic = "haiku" in model
     out = []
     if searches > 0:

@@ -106,7 +106,7 @@ App.evText = e => {
 /* ---------------- init */
 async function init() {
   const r = await (await fetch("/api/status?refresh=1")).json();
-  App.state.engines = r.engines; App.state.presets = r.presets; App.state.real = r.real_catalog;
+  App.state.engines = r.engines; App.state.presets = r.presets; App.state.real = r.real_catalog; App.state.src = r.sources;
   App.seg("catSeg", v => { setCatalog(v); formChanged(); });
   document.querySelectorAll("#engSeg button").forEach(b => {
     const e = r.engines[b.dataset.v]; b.disabled = !(e && e.available); b.title = e ? e.note : "";
@@ -124,6 +124,7 @@ function pickPreset(i) {
   $("query").value = n.query || ""; $("must_haves").value = n.must_haves_text || ""; $("brands").value = n.brands || "";
   $("priority").value = n.priority || "balanced"; $("budget").value = p.budget || ""; $("currency").value = "ILS";
   setCatalog(p.catalog || "sample");
+  renderSources(true);
   const d = p.faults.down || [];
   ["zap", "retailers", "reviews", "web", "cache"].forEach(k => $("f_" + k).checked = d.includes(k));
   $("f_wrong_budget").checked = !!p.faults.wrong_budget;
@@ -134,6 +135,7 @@ function pickPreset(i) {
 function setCatalog(v) {
   App.state.catalog = v;
   $("catSeg").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  renderSources(false);
   const r = App.state.real;
   $("catSeg").querySelector('[data-v="real"]').disabled = !r;
   $("catNote").textContent = v === "real" ? (r ? `Real models seen on Zap/manufacturer pages on ${r.built_at}: ${r.models} models, ${r.with_photo} with photos. Prices are a dated snapshot.` : "")
@@ -148,9 +150,24 @@ function formFields() {
     need: {category: cat, query: $("query").value.trim(), must_haves_text: $("must_haves").value.trim(), brands: $("brands").value.trim(),
            priority: $("priority").value, notes: ""},
     budget: parseFloat($("budget").value) || 0, currency: $("currency").value.trim() || "ILS", catalog: App.state.catalog || "sample",
+    ...(App.state.catalog === "real" && App.state.src ? {sources: [...document.querySelectorAll("#srcBox input:checked")].map(x => x.value)} : {}),
     faults: {down: ["zap", "retailers", "reviews", "web", "cache"].filter(k => $("f_" + k).checked), wrong_budget: $("f_wrong_budget").checked},
   };
 }
+
+/* Sources: which price sources a real-catalog search may use. Defaults per category; code enforces the choice. */
+function renderSources(resetToDefaults) {
+  const s = App.state.src, box = $("srcBox");
+  if (!s) { box.innerHTML = ""; return; }
+  const cat = $("category").value, real = App.state.catalog === "real";
+  const was = new Set([...box.querySelectorAll("input:checked")].map(x => x.value));
+  const on = resetToDefaults || !box.children.length ? new Set(s.defaults[cat] || s.sources.map(x => x.id)) : was;
+  box.innerHTML = s.sources.map(x => `<label class="src${real ? "" : " off"}" title="${esc(x.note)}"><input type="checkbox" value="${x.id}" ${on.has(x.id) ? "checked" : ""} ${real ? "" : "disabled"}> ${esc(x.label)}</label>`).join("");
+  box.querySelectorAll("input").forEach(i => i.addEventListener("change", formChanged));
+  $("srcNote").textContent = real ? "Not read directly: " + Object.keys(s.not_read).map(d => d.replace(".co.il", "")).join(", ") + " (they refuse automated visitors; their prices still come in through Zap). International stores: not yet."
+                                  : "Sources apply to the Real snapshot catalog; Sample uses made-up offers.";
+}
+$("category").addEventListener("change", () => renderSources(true));
 
 function formChanged() {
   const f = formFields(), custom = JSON.stringify(f) !== App.state.presetSig;

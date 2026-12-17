@@ -46,17 +46,8 @@ def allowed(url):
     p = urllib.parse.urlparse(url)
     if p.scheme != "https" or not (p.netloc == "zap.co.il" or p.netloc.endswith(".zap.co.il")):
         return False                                  # Zap model pages only
-    base = f"{p.scheme}://{p.netloc}"
-    with _lock:
-        if base not in _robots:
-            rp = urllib.robotparser.RobotFileParser(base + "/robots.txt")
-            try:
-                rp.read()
-            except Exception:
-                rp = False                            # robots.txt unreadable -> do not read the site
-            _robots[base] = rp
-    rp = _robots[base]
-    return bool(rp) and rp.can_fetch(UA, url)
+    import stores                               # robots.txt fetched with OUR user agent, wildcard rules (see stores.py)
+    return stores.allowed(url)
 
 
 def fetch(url):

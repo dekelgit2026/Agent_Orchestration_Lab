@@ -124,6 +124,7 @@ def _request_for_run(body):
                      "priority": text(need, "priority", 20) or "balanced", "notes": ""},
             "budget": int(budget) if budget == int(budget) else budget, "currency": text(body, "currency", 5) or "ILS",
             "catalog": "real" if body.get("catalog") == "real" else "sample", "proceed": bool(body.get("proceed")),
+            **({"sources": [x for x in body["sources"] if x in local.stores.SOURCES][:10]} if isinstance(body.get("sources"), list) else {}),
             "faults": {"down": [d for d in ("zap", "retailers", "reviews", "web", "cache") if d in down],
                        "wrong_budget": bool(faults.get("wrong_budget"))}}
 
@@ -233,7 +234,7 @@ def blueprint(control):
     @bp.get("/api/status")
     def status():
         desk.ready()
-        return jsonify(engines=_engines(), presets=local.PRESETS, real_catalog=local.db.real_info())
+        return jsonify(engines=_engines(), presets=local.PRESETS, real_catalog=local.db.real_info(), sources=local.stores.info())
 
     @bp.get("/api/db")
     def db_summary():

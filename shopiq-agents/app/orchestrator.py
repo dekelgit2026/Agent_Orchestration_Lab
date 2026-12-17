@@ -27,6 +27,7 @@ import db
 import engines
 import fx
 import live_prices
+import stores
 import tools
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -189,7 +190,8 @@ def _call_agent(run, agent, mission, stage, round_no=0, web_open=False):
             else:
                 rec["flags"].append({"action": action, **kw})
 
-    faults = dict(run.req.get("faults") or {}, _engine=engine, _catalog=run.req.get("catalog") or "sample")     # tools use _engine to keep Demo-learned data apart
+    faults = dict(run.req.get("faults") or {}, _engine=engine, _catalog=run.req.get("catalog") or "sample",
+                  _sources=stores.chosen(run.req) if run.req.get("catalog") == "real" else None)     # tools use _engine to keep Demo-learned data apart
     tool_left = max(1, run.limits["tool_calls"] - run.metrics["tool_calls"])
     ctx = engines.Ctx(agent, faults, min(LIMITS[agent], tool_left), on_event, web_open=web_open, web_budget=run.web_budget,
                       cost_left=round(run.limits["cost_usd"] - run.metrics["cost_usd"], 4), wallet=run.wallet)
@@ -337,35 +339,105 @@ def feasibility_gate(run):
                          + ". Continue anyway (costs a run), raise the budget, or relax a must-have?")}
 
 
+def _model_code(model_id):
+    c = db.conn()
+    row = c.execute("SELECT aliases FROM models WHERE id = ?", (model_id,)).fetchone()
+    c.close()
+    try:
+        return (json.loads(row[0] or "[]") or [None])[0] if row else None
+    except ValueError:
+        return None
+
+
 def live_check(run, deals):
-    """Live price check (code, $0): today's offers for the leading candidates, from their Zap model pages.
-    Real snapshot catalog only, and only when SHOPIQ_LIVE_PRICES=1. Replaces the dated snapshot price; a model no store
-    lists today is marked not available. Runs before the evidence rules, so the offers are labelled 'live' by code."""
+    """Live offers (code, $0) for the leading candidates from the sources the shopper chose: Zap (10-25 stores per model)
+    and the stores read directly (Ivory, Bug, Lastprice, Wallashops - app/stores.py). Real catalog only, and only when
+    SHOPIQ_LIVE_PRICES=1. Exact model-code match only. Whole step capped at 35 s; what is not back by then is skipped."""
     if not live_prices.enabled() or run.req.get("catalog") != "real" or live_prices.max_pages() == 0:
         return
+    chosen = stores.chosen(run.req)
     budget = run.req.get("budget") or 0
-    opts = deals.get("options") or []
-    floor = lambda d: agents.price_floor(d.get("best_offer")) or 0
-    near = [d for d in opts if live_prices.zap_url(d.get("model_id"))]
-    near = sorted([d for d in near if not budget or floor(d) <= budget * 1.1], key=floor, reverse=True)
-    picked, notes = near[:live_prices.max_pages()], []
-    if not picked:
+    # candidates come from the SCOUT (not the deal agent: with Zap switched off it may have priced nothing)
+    by_id = {d.get("model_id"): d for d in deals.get("options") or []}
+    for c in (run.results.get("product-scout") or {}).get("options") or []:
+        if c.get("model_id") not in by_id:
+            by_id[c["model_id"]] = {"model_id": c["model_id"], "best_offer": None, "other_offers": [], "offers_found": 0}
+            deals.setdefault("options", []).append(by_id[c["model_id"]])
+
+    def floor(d):                                   # today's agent price, else the catalog snapshot price, for ordering only
+        f = agents.price_floor(d.get("best_offer"))
+        snap = [o["price"] for o in db.offers_for(d["model_id"]) if o["origin"] == "catalog" and isinstance(o["price"], (int, float))]
+        return f or (min(snap) if snap else 0)
+    near = [d for d in by_id.values() if live_prices.zap_url(d.get("model_id")) or _model_code(d.get("model_id"))]
+    near = sorted([d for d in near if not budget or floor(d) <= budget * 1.1], key=floor, reverse=True)[:live_prices.max_pages()]
+    if not near:
         return
-    run.emit("orchestrator", "live.start", detail=f"checking today's price for {len(picked)} candidate(s) on Zap (code, no model, $0)")
-    for d in picked:
-        url = live_prices.zap_url(d["model_id"])
-        got = live_prices.today(d["model_id"], url)
-        if got["status"] in ("live", "cached"):
+    jobs = [(d, "zap") for d in near if "zap" in chosen and live_prices.zap_url(d["model_id"])]
+    jobs += [(d, src) for d in near for src in chosen if src in stores.FINDERS and _model_code(d["model_id"])]
+    run.emit("orchestrator", "live.start", detail=f"today's offers for {len(near)} candidate(s) from {', '.join(stores.SOURCES[c]['label'] for c in chosen) or 'no source'} "
+             "(code, no model, $0)")
+
+    def one(d, src):
+        if src == "zap":
+            got = live_prices.today(d["model_id"], live_prices.zap_url(d["model_id"]))
             offers = [live_prices.as_deal_offer(o, got["stores"]) for o in got["offers"]]
-            d["best_offer"], d["other_offers"], d["offers_found"] = offers[0], offers[1:6], len(offers)
-        elif got["status"] == "none" and isinstance(d.get("best_offer"), dict):
+            return got["status"], offers, got["detail"]
+        got = stores.look_up(src, _model_code(d["model_id"]), run.need.get("category"))
+        o = got["offer"]
+        if not o:
+            return got["status"], [], got["detail"]
+        db.add_offer(d["model_id"], {**o, "warranty": o.get("warranty") or "not stated", "importer": "unknown"})
+        return got["status"], [{**o, "shipping": "unknown", "landed_total": None, "currency": "ILS",
+                                "warranty": o.get("warranty") or "not stated", "importer": "unknown", "evidence": "live",
+                                "delivery_days": o.get("delivery_days") or "unknown", "checked_by": f"code: {src} live check",
+                                "remarks": f"{stores.SOURCES[src]['label']} product page today ({o.get('availability')}); shipping not stated"}], got["detail"]
+
+    found, notes, t0 = {}, [], time.time()
+    with ThreadPoolExecutor(min(8, max(1, len(jobs)))) as ex:
+        futs = {ex.submit(one, d, src): (d, src) for d, src in jobs}
+        for f in futs:
+            d, src = futs[f]
+            try:
+                status, offers, detail = f.result(timeout=max(0.1, 35 - (time.time() - t0)))
+            except Exception as e:
+                status, offers, detail = "failed", [], f"skipped ({type(e).__name__})"
+            found.setdefault(d["model_id"], {})[src] = (status, offers)
+            notes.append(f"{d['model_id']} @ {src}: {status} - {detail}")
+            run.emit("orchestrator", "live.price", model_id=d["model_id"], source=src, status=status, detail=detail)
+    for d in near:
+        per = found.get(d["model_id"], {})
+        offers = sorted([o for st, offs in per.values() for o in offs], key=lambda o: o["price"])
+        if offers:
+            stock = [o for o in offers if o.get("in_stock")] or offers
+            # every source keeps its own best offer in the list (Zap alone brings up to 8 cheap ones)
+            per_source = {}
+            for o in offers:
+                per_source.setdefault(o.get("site"), o)
+            first = [o for o in per_source.values() if o is not stock[0]]
+            rest = [o for o in offers if o is not stock[0] and o not in first]
+            d["best_offer"], d["other_offers"], d["offers_found"] = stock[0], (first + rest)[:8], len(offers)
+        elif per.get("zap", ("",))[0] == "none" and isinstance(d.get("best_offer"), dict):
             d["best_offer"]["in_stock"] = False
             d["best_offer"]["remarks"] = "no store lists it on Zap today"
             d["other_offers"] = []
-        notes.append(f"{d['model_id']}: {got['status']} - {got['detail']}")
-        run.emit("orchestrator", "live.price", model_id=d["model_id"], status=got["status"], detail=got["detail"])
     run.live_checked = notes
-    deals.setdefault("unknowns", []).append("live price check (Zap, code): " + "; ".join(notes))
+    deals.setdefault("unknowns", []).append("live offers (code): " + "; ".join(notes[:20]))
+
+
+def drop_unchosen(run, deals):
+    """The shopper's source choice, enforced in code: offers from a source they switched off are removed."""
+    if run.req.get("catalog") != "real" or not isinstance(run.req.get("sources"), list):
+        return
+    chosen, gone = set(stores.chosen(run.req)), 0
+    for d in deals.get("options") or []:
+        offers = [o for o in [d.get("best_offer")] + (d.get("other_offers") or []) if isinstance(o, dict)]
+        keep = [o for o in offers if stores.source_of(o.get("site")) in chosen]
+        gone += len(offers) - len(keep)
+        stock = [o for o in keep if o.get("in_stock")] or keep
+        d["best_offer"] = stock[0] if stock else None
+        d["other_offers"] = [o for o in keep if o is not d["best_offer"]]
+    if gone:
+        run.emit("orchestrator", "sources.enforce", detail=f"{gone} offer(s) from sources you switched off were removed")
 
 
 def enforce_offers(run, deals, agent_web_calls=0):
@@ -375,7 +447,7 @@ def enforce_offers(run, deals, agent_web_calls=0):
     allowed = set(tools.WEB_SOURCES["deals"])
     fixed = []
     for d in deals.get("options") or []:
-        prio = {"zap_live": -1, "fixture": 0, "catalog": 0, "demo": 1, "run": 2, "web": 2}
+        prio = {"zap_live": -1, "store_live": -1, "fixture": 0, "catalog": 0, "demo": 1, "run": 2, "web": 2}
         known = sorted(db.offers_for(d.get("model_id")), key=lambda r: prio.get(r["origin"], 3))
         offers = [x for x in [d.get("best_offer")] + (d.get("other_offers") or []) if isinstance(x, dict)]
         for o in offers:
@@ -409,7 +481,9 @@ def enforce_offers(run, deals, agent_web_calls=0):
         stock = sorted([o for o in offers if o.get("in_stock")], key=key)
         if stock:
             d["best_offer"] = stock[0]
-            d["other_offers"] = [o for o in sorted(offers, key=key) if o is not stock[0]][:5]
+            others = [o for o in sorted(offers, key=key) if o is not stock[0]]
+            firsts = list({o.get("site"): o for o in reversed(others)}.values())        # cheapest per site, kept
+            d["other_offers"] = (firsts + [o for o in others if o not in firsts])[:8]
     if fixed:
         deals.setdefault("unknowns", []).append(f"code corrected {len(fixed)} total(s)/evidence label(s): " + "; ".join(fixed[:6]))
     run.emit("orchestrator", "evidence.enforce", corrected=len(fixed), detail=fixed[:12])
@@ -649,6 +723,7 @@ def _pipeline(run):
         deals, reviews = fd.result(), fr.result()
     run.emit("orchestrator", "fan_out.done", parallel=True)
     live_check(run, deals)
+    drop_unchosen(run, deals)
     web0 = sum(1 for r in run.agent_runs if r["agent"] == "deal-hunter" for t in r["tool_calls"] if t["tool"] in tools.WEB_TOOL_NAMES)
     enforce_offers(run, deals, web0)
     enforce_reviews(reviews)

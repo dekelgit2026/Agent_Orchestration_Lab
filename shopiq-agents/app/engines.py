@@ -286,7 +286,7 @@ def run_api(agent, mission, ctx):
             ctx.wallet.settle(held, real)
 
     for _turn in range(ctx.limit + 4):
-        web_defs = tools.anthropic_web_tools(agent, ctx.web_budget.get("search", 0), ctx.web_budget.get("fetch", 0), model) if web_on else []
+        web_defs = tools.anthropic_web_tools(agent, ctx.web_budget.get("search", 0), ctx.web_budget.get("fetch", 0), model, (ctx.faults or {}).get("_sources")) if web_on else []
         # research mode: the connectors were already used by this run, so the call gets the web tools only
         tool_defs = web_defs if ctx.web_open else tools.anthropic_tool_defs(agent) + web_defs
         kw = dict(model=model, max_tokens=16000, system=agents.system_prompt(agent),

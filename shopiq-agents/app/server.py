@@ -32,6 +32,7 @@ def load_env():
 
 load_env()
 import db  # noqa: E402
+import stores  # noqa: E402
 import engines  # noqa: E402
 import orchestrator  # noqa: E402
 import autopilot  # noqa: E402
@@ -125,7 +126,7 @@ class H(BaseHTTPRequestHandler):
             refresh = "refresh" in parse_qs(u.query)
             if refresh:
                 load_env()
-            self._json({"engines": engines.engine_status(refresh), "presets": PRESETS, "real_catalog": db.real_info()})
+            self._json({"engines": engines.engine_status(refresh), "presets": PRESETS, "real_catalog": db.real_info(), "sources": stores.info()})
         elif p == "/api/runs":
             self._json(list_runs())
         elif p == "/api/autopilot":
