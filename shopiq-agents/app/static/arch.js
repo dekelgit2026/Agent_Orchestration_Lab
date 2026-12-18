@@ -341,6 +341,7 @@ const Arch = window.Arch = (() => {
     if (a === "orchestrator" && k === "delegate") return ["orchestrator", true, `hands the work to the ${AGENT_NAMES[e.agent] || e.agent}`];
     if (AGENT_NAMES[a] && k === "result") return ["agents", true, `${AGENT_NAMES[a]} finished`];
     if (a === "recommender" && k === "result") return ["engine", true, "recommender judged the picks"];
+    if (a === "orchestrator" && k === "stores.carry") return ["sources", e.status !== "failed" && e.status !== "blocked", String(e.detail || "").slice(0, 120)];
     if (a === "orchestrator" && k === "live.price") return ["sources", e.status !== "failed", String(e.detail || "").slice(0, 120)];
     if (a === "orchestrator" && k === "gate.ask") return ["gate", false, "stopped: needs your decision"];
     if (a === "validator" && k === "check_shop") return ["validator", !!e.passed, "validator " + (e.passed ? "passed" : "found problems")];

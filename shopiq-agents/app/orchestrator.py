@@ -292,6 +292,44 @@ def mission(run, agent, extra=None, retry_reason=None, budget=None):
 
 
 # ------------------------------------------------------------------ V2: code rules around the agents
+def store_discovery(run, need, budget, fitting, priced, within):
+    """Real catalog, live prices on: ask each chosen store which in-budget catalog models it sells (code, $0).
+    With Zap switched off, only models a chosen store sells stay in the running. Wallashops' own products that are
+    not in our catalog are kept as run.store_extras (shown as "also at the store - specs not checked")."""
+    run.store_extras, run.store_lists = [], {}
+    if not live_prices.enabled():
+        return within, {}
+    chosen = stores.chosen(run.req)
+    fit_ids = {r["id"] for r in fitting}
+    carried, store_price = {}, {}
+    for src in [s for s in chosen if s != "zap"]:
+        res = stores.carried(src, need["category"], budget)
+        run.emit("orchestrator", "stores.carry", source=src, status=res["status"], detail=res["detail"])
+        carried[src] = {m for m in res["models"] if m in fit_ids}
+        if res["status"] == "ok":
+            run.store_lists[src] = dict(res["models"])          # live_check reuses this (no second read)
+        for m, row in res["models"].items():
+            if row and m in fit_ids:
+                store_price[m] = min(store_price.get(m, 1e12), row["price"])
+                db.add_offer(m, {**row, "importer": "unknown"})
+        run.store_extras += res.get("extras") or []
+    ids_carried = set().union(*carried.values()) if carried else set()
+    pf_by = {r["id"]: pf for pf, r in priced}
+    # a model a store sells within budget counts as in budget even if Zap's snapshot price was higher
+    within = [(p, r) for r in fitting for p in [min(pf_by.get(r["id"], 1e12), store_price.get(r["id"], 1e12))] if p <= budget]
+    if "zap" not in chosen:
+        within = [(p, r) for p, r in within if r["id"] in ids_carried]
+    # extras cannot be checked against must-haves; only an obvious misfit stated in the store's own name is dropped
+    cap = [m for m in need["must_haves"] if m["key"] == "capacity_l"]
+    if cap:
+        def fits(x):
+            got = re.search(r"(\d{2,4})\s*(?:ליטר|ל')", x["name"])
+            return not got or all(agents.meets({"capacity_l": float(got.group(1))}, m) for m in cap)
+        run.store_extras = [x for x in run.store_extras if fits(x)]
+    run.store_extras = sorted(run.store_extras, key=lambda x: x["price"])[:6]
+    return within, carried
+
+
 def feasibility_gate(run):
     """Free pre-check (no model, no web): how many catalog models meet the must-haves AND the budget?
     Fewer than 2 -> ask the user before spending anything. Skipped when the user chose to proceed, when the catalog
@@ -315,8 +353,12 @@ def feasibility_gate(run):
     if dataset == "real":
         # wide real catalog (hundreds of models): the shortlist is the BEST specs within budget, not the cheapest
         # (cheapest-first sent a 4,800 ILS laptop search to 2,000 ILS machines). Spec quality is code: agents.value_raw.
+        within, carried = store_discovery(run, need, budget, fitting, priced, within)
         best = sorted(within, key=lambda x: (-agents.value_raw(need["category"], x[1]["specs"]), x[0]))
         shortlist, more = [r["id"] for _, r in best][:5], 1
+        for src, ids in carried.items():               # each chosen store gets up to 2 of its own best in-budget models
+            shortlist += [r["id"] for _, r in best if r["id"] in ids and r["id"] not in shortlist][:2]
+        shortlist = shortlist[:8]
     else:
         shortlist, more = [r["id"] for _, r in sorted(within, key=lambda x: x[0])][:4], 2
     run.coverage = {"meet_must_haves": len(fitting), "in_budget": len(within), "in_budget_models": shortlist,
@@ -373,7 +415,16 @@ def live_check(run, deals):
     if not near:
         return
     jobs = [(d, "zap") for d in near if "zap" in chosen and live_prices.zap_url(d["model_id"])]
-    jobs += [(d, src) for d in near for src in chosen if src in stores.FINDERS and _model_code(d["model_id"])]
+    lists = getattr(run, "store_lists", {}) or {}
+    for src in [s for s in chosen if s in stores.FINDERS]:
+        for i, d in enumerate(near):
+            if not _model_code(d["model_id"]):
+                continue
+            if src in lists and d["model_id"] not in lists[src]:
+                continue                                      # the store's own list says it does not sell this model
+            if src not in lists and i >= 4:
+                continue                                      # stores without a list (Ivory): the 4 leading candidates only
+            jobs.append((d, src))
     run.emit("orchestrator", "live.start", detail=f"today's offers for {len(near)} candidate(s) from {', '.join(stores.SOURCES[c]['label'] for c in chosen) or 'no source'} "
              "(code, no model, $0)")
 
@@ -382,7 +433,9 @@ def live_check(run, deals):
             got = live_prices.today(d["model_id"], live_prices.zap_url(d["model_id"]))
             offers = [live_prices.as_deal_offer(o, got["stores"]) for o in got["offers"]]
             return got["status"], offers, got["detail"]
-        got = stores.look_up(src, _model_code(d["model_id"]), run.need.get("category"))
+        known = (getattr(run, "store_lists", {}) or {}).get(src, {}).get(d["model_id"])
+        got = {"status": "found", "offer": known, "detail": f"{stores.SOURCES[src]['label']}: {known['price']:,.0f} ILS (from its list)"} \
+            if known else stores.look_up(src, _model_code(d["model_id"]), run.need.get("category"))
         o = got["offer"]
         if not o:
             return got["status"], [], got["detail"]
@@ -964,6 +1017,7 @@ def _assemble(run, results, rounds, stop_note=None):
              ("fail: " + "; ".join(l[5:] for l in run.checks if l.startswith("FAIL")) if run.checks else f"not validated ({stop_note})"),
              "warnings": [l[5:] for l in run.checks if l.startswith("WARN")],
              "red_flags": red_flags(picks[:3], reviews, deals), "manual_links": manual_links(picks[0] if picks else None),
+             "store_extras": getattr(run, "store_extras", []),
              "unknowns": [u for r in results.values() for u in (r.get("unknowns") or [])],
              "agent_outcomes": [f"{a}: {r.get('status')} - {str(r.get('stop_reason') or '')[:140]}" for a, r in results.items()],
              "rounds_used": rounds, "cache": cache, "candidates": len(scout), "models_priced": len(deals),

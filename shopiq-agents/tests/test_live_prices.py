@@ -61,11 +61,14 @@ class LivePrices(unittest.TestCase):
         live_prices.fetch = fake
         self._look = stores.look_up
         stores.look_up = lambda src, code, cat: {"status": "not_found", "offer": None, "detail": "offline test"}
+        self._carried = stores.carried
+        stores.carried = lambda src, cat, budget: {"status": "skipped", "models": {}, "extras": [], "detail": "offline test"}
         os.environ["SHOPIQ_LIVE_PRICES"] = "1"
 
     def tearDown(self):
         live_prices.fetch, live_prices.allowed = self._fetch, self._allowed
         stores.look_up = self._look
+        stores.carried = self._carried
         os.environ.pop("SHOPIQ_LIVE_PRICES", None)
 
     def test_parse_reads_store_price_shipping_delivery(self):

@@ -33,7 +33,7 @@ def enabled():
 
 def max_pages():
     try:
-        return max(0, min(int(os.environ.get("SHOPIQ_LIVE_PAGES", "6")), 10))
+        return max(0, min(int(os.environ.get("SHOPIQ_LIVE_PAGES", "8")), 10))
     except ValueError:
         return 6
 

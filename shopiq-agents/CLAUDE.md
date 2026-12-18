@@ -20,6 +20,11 @@ Principle: **code fetches and computes, the model judges.**
    Bug, Lastprice and Wallashops (official MCP) - app/stores.py, code only, exact model-code match. Offers from a source
    the shopper switched off are removed by code (drop_unchosen), refused by the tools, and failed by the validator.
    KSP, Payngo, Shekem refuse automated visitors: their prices come only through Zap.
+   STORE DISCOVERY (step 2, code, $0): before the shortlist, each chosen store says which in-budget catalog models it sells
+   (Bug and Lastprice: their sitemaps; Wallashops: its official MCP list; Ivory: no list, exact lookups for the 4 leading
+   candidates only). Each store gets up to 2 of its own best models into the shortlist (max 8); with Zap switched off,
+   only models a chosen store sells stay in the running. Wallashops products outside our catalog are shown as "Also at
+   the store - specs not checked", never recommended. A store that refuses us (403) is skipped, never worked around.
 5. EVIDENCE RULES (code): evidence class per offer (synthetic / snapshot / cache / live / estimate) from where the number
    came from; shipping unknown stays unknown; landed_total = price + shipping, recomputed; best offer re-picked.
 6. RESEARCH STEP (one, bounded, shared): when evidence is insufficient (< 2 in-budget in-stock candidates), stale (all

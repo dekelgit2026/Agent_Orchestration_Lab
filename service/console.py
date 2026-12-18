@@ -118,6 +118,8 @@ def search_steps(events, engine):
             step = ["agents", True, f"{AGENT_NAMES[a]} finished"]
         elif a == "recommender" and k == "result":
             step = ["engine", True, f"recommender judged the picks ({engine})"]
+        elif a == "orchestrator" and k == "stores.carry":
+            step = ["sources", e.get("status") not in ("failed", "blocked"), str(e.get("detail") or "")[:120]]
         elif a == "orchestrator" and k == "live.price":
             step = ["sources", e.get("status") != "failed", str(e.get("detail") or "")[:120]]
         elif a == "orchestrator" and k == "gate.ask":

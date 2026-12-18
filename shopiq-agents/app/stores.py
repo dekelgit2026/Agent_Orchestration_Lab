@@ -39,6 +39,8 @@ DEFAULTS = {"laptop": list(SOURCES), "dishwasher": list(SOURCES), "refrigerator"
 DOMAIN_TO_SOURCE = {v["domain"]: k for k, v in SOURCES.items()}
 WALLA_MCP = "https://wallashops.bazak.ai/mcp"
 WALLA_CATEGORY = {"laptop": "מחשבים ניידים", "dishwasher": "מדיחי כלים", "refrigerator": "מקררים"}
+PRODUCT_NAME = {"laptop": "מחשב נייד", "dishwasher": "מדיח", "refrigerator": "מקרר"}    # a product's name starts with its type
+OFFICE_FRIDGE = ("משרדי", "מיני בר", "מיני-בר", "מקרר יין", "יין")
 
 _locks, _last, _robots, _guard = {}, {}, {}, threading.Lock()
 _bug_map = {"at": 0, "urls": []}
@@ -278,3 +280,111 @@ def look_up(source, code, category):
         return {"status": "not_found", "offer": None, "detail": f"{SOURCES[source]['label']} does not list {code}"}
     return {"status": "found", "offer": off, "detail": f"{SOURCES[source]['label']}: {off['price']:,.0f} ILS, "
             + ("in stock" if off["in_stock"] else "OUT OF STOCK")}
+
+
+
+# ------------------------------------------------------------------ store discovery: which catalog models a store sells
+_sitemaps, _carry = {}, {}
+SITEMAPS = {"bug": "https://www.bug.co.il/sitemap.xml", "lastprice": "https://www.lastprice.co.il/sitemapxml.asp"}
+
+
+def _catalog_codes(category):
+    import db
+    c = db.conn()
+    rows = c.execute("SELECT id, aliases FROM models WHERE origin = 'catalog' AND category = ?", (category,)).fetchall()
+    c.close()
+    out = {}
+    for mid, aliases in rows:
+        try:
+            code = (json.loads(aliases or "[]") or [""])[0]
+        except ValueError:
+            code = ""
+        if len(norm(code)) >= 6:
+            out[norm(code)] = mid
+    return out
+
+
+def _sitemap_text(source):
+    """All product addresses of a store, normalised and joined (one file a day)."""
+    with _guard:
+        got = _sitemaps.get(source)
+    if got and time.time() - got[0] < 24 * 3600:
+        return got[1]
+    if source == "bug":
+        urls = [u for _, u in _bug_urls()]
+    else:
+        _, xml = get(SITEMAPS[source], limit=40_000_000, timeout=40)
+        urls = re.findall(r"<loc>\s*([^<\s]+)", xml)
+    text = "\n".join(norm(urllib.parse.unquote(u)) for u in urls)
+    with _guard:
+        _sitemaps[source] = (time.time(), text)
+    return text
+
+
+def _walla_list(category, budget, pages=3):
+    cat = WALLA_CATEGORY.get(category)
+    if not cat:
+        return []
+    _mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+          "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "shopiq-class-demo", "version": "0.2"}}})
+    found = []
+    for n in range(pages):
+        args = {"category": cat, "offset": 12 * n, **({"priceMax": int(budget)} if budget else {})}
+        res = (_mcp({"jsonrpc": "2.0", "id": 2 + n, "method": "tools/call",
+                     "params": {"name": "searchProducts", "arguments": args}}).get("result") or {})
+        if res.get("isError"):
+            raise RuntimeError("Wallashops MCP refused the list")
+        data = res.get("structuredContent") or json.loads(next((c.get("text") for c in res.get("content") or [] if c.get("type") == "text"), "{}"))
+        found += data.get("products") or []
+        if not data.get("hasMore"):
+            break
+    return found
+
+
+def carried(source, category, budget):
+    """Which CATALOG models this store sells (exact model code in its own product list), plus - for Wallashops - its
+    in-budget products that are not in our catalog ("extras": shown to the shopper, never recommended, because their
+    specs cannot be checked against the must-haves). Kept 6 hours. Never raises.
+    -> {"status", "models": {model_id: offer row or None}, "extras": [...], "detail"}"""
+    key = (source, category, int(budget or 0) // 250)
+    with _guard:
+        hit = _carry.get(key)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1]
+    codes = _catalog_codes(category)
+    try:
+        if source in SITEMAPS:
+            text = _sitemap_text(source)
+            models = {mid: None for code, mid in codes.items() if code in text}
+            out = {"status": "ok", "models": models, "extras": [],
+                   "detail": f"{SOURCES[source]['label']} sells {len(models)} of our {len(codes)} {category} models"}
+        elif source == "wallashops":
+            models, extras = {}, []
+            for p in _walla_list(category, budget):
+                name, price = str(p.get("name") or ""), _num(p.get("price"))
+                if not price:
+                    continue
+                mid = next((m for code, m in codes.items() if code in norm(name)), None)
+                row = {"site": "wallashops.co.il", "seller": "Wallashops", "price": price, "shipping": None, "in_stock": True,
+                       "availability": "listed", "delivery_days": None, "url": p.get("productUrl"),
+                       "warranty": p.get("warranty") or "not stated", "retrieved_at": now_iso(), "origin": "store_live"}
+                if mid:
+                    if mid not in models or price < models[mid]["price"]:
+                        models[mid] = row
+                elif name.startswith(PRODUCT_NAME.get(category, "")) and price >= 0.2 * float(budget or 0) \
+                        and not (category == "refrigerator" and any(w in name for w in OFFICE_FRIDGE)):
+                    extras.append({"store": "Wallashops", "name": name[:140], "price": price, "url": p.get("productUrl"),
+                                   "warranty": p.get("warranty") or "", "summary": str(p.get("description") or "")[:160]})
+            out = {"status": "ok", "models": models, "extras": sorted(extras, key=lambda x: x["price"]),
+                   "detail": f"Wallashops lists {len(models) + len(extras)} in-budget products; {len(models)} are in our catalog"}
+        else:
+            out = {"status": "skipped", "models": {}, "extras": [],
+                   "detail": f"{SOURCES[source]['label']}: no product list we may read - exact model lookups only"}
+    except PermissionError:
+        return {"status": "blocked", "models": {}, "extras": [],
+                "detail": f"{SOURCES[source]['label']} refuses automated reading right now"}          # not kept: retry next search
+    except Exception as e:
+        return {"status": "failed", "models": {}, "extras": [], "detail": f"{SOURCES[source]['label']} list not read ({type(e).__name__})"}
+    with _guard:
+        _carry[key] = (time.time(), out)
+    return out

@@ -260,7 +260,7 @@ def demo_scout(m, ctx):
                      "source_url": r.get("source_url", ""), "image_url": r.get("image_url", ""), "image_source": r.get("image_source", ""), "why": "meets all must-haves" + (" - preferred brand" if r["brand"].lower() in prefs else "")})
     must = ((m.get("coverage") or {}).get("in_budget_models") or []) + ((m.get("coverage") or {}).get("next_cheapest_models") or [])
     kept.sort(key=lambda k: (0 if k["model_id"] in must else 1, 0 if k["brand"].lower() in prefs else 1))
-    out["options"] = kept[:6]
+    out["options"] = kept[:max(6, min(8, len(must)))]      # the free shortlist may hold up to 8 (store-carried models)
     if not kept:
         out.update(status="failed", stop_reason="no catalog model meets all must-haves", suggested_next_action="relax a must-have")
     else:
